@@ -836,6 +836,43 @@ var __NXPACK = (() => {
           return null;
         });
       }
+      function resolveVidara(url, ctx) {
+        var m = String(url || "").match(/\/(?:e|embed|player)\/([A-Za-z0-9_-]+)/);
+        if (!m) return Promise.resolve(null);
+        var origin = (url.match(/^(https?:\/\/[^\/]+)/) || [])[1] || "https://vidara.to";
+        var body = JSON.stringify({ filecode: m[1], device: "desktop", codecs: [] });
+        return fetch(origin + "/api/stream", {
+          method: "POST",
+          headers: {
+            "User-Agent": UA,
+            "Content-Type": "application/json",
+            Referer: origin + "/e/" + m[1],
+            Origin: origin
+          },
+          body
+        }).then(function(r) {
+          return r.text().then(function(text) {
+            return { status: r.status, text };
+          });
+        }).then(function(pr) {
+          if (!pr || !pr.text) return null;
+          var media = findMedia(pr.text, url);
+          var data = null;
+          try {
+            data = JSON.parse(pr.text);
+          } catch (e) {
+          }
+          if (data && data.streaming_url) media = data.streaming_url;
+          if (!media) return null;
+          return {
+            url: media,
+            quality: inferQuality(media),
+            headers: { Referer: origin + "/e/" + m[1], "User-Agent": UA }
+          };
+        }).catch(function() {
+          return null;
+        });
+      }
       function resolveStreamwish(url, ctx) {
         return httpGet(url, { Referer: refOf(url, ctx) }, 15e3).then(function(r) {
           if (!r || !r.ok || !r.text) return null;
@@ -1115,7 +1152,7 @@ var __NXPACK = (() => {
         { hosts: ["goodstream.one", "goodstream"], fn: resolveGoodstream, name: "GoodStream" },
         { hosts: ["vimeos.net", "vimeos.zip"], fn: resolveVimeos, name: "Vimeos" },
         { hosts: ["hlswish.com", "streamwish.com", "streamwish.to", "strwish.com", "vibuxer.com", "premilkyway.com", "embedwish.com", "wishembed.online", "filelions.com", "hglink.to", "swdyu.com", "awish.pro", "sfastwish.com", "playerwish.com", "hgcloud.to"], fn: resolveStreamwish, name: "StreamWish" },
-        { hosts: ["vidhide.com", "vidhide.pro", "vidhidepro.com", "vidhideplus.com", "vidhidepre.com", "finoofy.com", "minochinos.com", "dintezuvio.com", "dramiyos.com", "callistanise.com", "smoothpre.com"], fn: resolveVidhide, name: "VidHide" },
+        { hosts: ["vidhide.com", "vidhide.pro", "vidhidepro.com", "vidhideplus.com", "vidhidepre.com", "finoofy.com", "minochinos.com", "dintezuvio.com", "dramiyos.com", "callistanise.com", "smoothpre.com", "ryderjet.com", "morencius.com"], fn: resolveVidhide, name: "VidHide" },
         { hosts: ["filemoon.sx", "filemoon.to", "filemoon.com", "filemoon.link", "moonembed.pro", "bysedikamoum.com", "bysekoze.com"], fn: resolveFilemoon, name: "Filemoon" },
         { hosts: ["dood.to", "dood.ws", "dood.yt", "dood.la", "dooood.com", "doodstream.com", "doo.lat", "dood.pm", "playmogo.com", "ds2play.com", "dsvplay.com", "d000d.com", "d-s.io"], fn: resolveDood, name: "DoodStream" },
         { hosts: ["streamtape.com", "streamtape.to", "streamtape.net", "streamtape.xyz", "stape.fun", "shodh"], fn: resolveStreamtape, name: "StreamTape" },
@@ -1128,6 +1165,7 @@ var __NXPACK = (() => {
         { hosts: ["vidmoly.to", "vidmoly.me", "vidmoly.net", "vidmoly.biz"], fn: resolvePacked, name: "Vidmoly" },
         { hosts: ["vgfplay.com", "v6embed.com", "vidguard.to", "vidguard.xyz", "vembed.net", "vid-guard.com"], fn: resolveVidguard, name: "VidGuard" },
         { hosts: ["yourupload.com", "yourupload.to"], fn: resolveYourupload, name: "YourUpload" },
+        { hosts: ["vidara.to", "vidara.so", "vabiou.com"], fn: resolveVidara, name: "Vidara" },
         { hosts: ["fastream.to", "fastream.sx", "fastream.cc"], fn: resolveFastream, name: "Fastream" },
         { hosts: ["videoapp.zip", "videoapi.la", "videoapp.mov"], fn: null, name: "VideoApp" },
         { hosts: ["hqq.tv", "netu.tv", "netu.ac", "waaw.tv"], fn: null, name: "Netu", skip: true },

@@ -1,6 +1,6 @@
 {
   "name": "nuvio-providers-latino",
-  "version": "2.6.2",
+  "version": "2.7.0",
   "private": true,
   "description": "Providers en espa\u00f1ol para Nuvio Media Hub (FireTV / Hermes)",
   "scripts": {
