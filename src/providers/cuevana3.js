@@ -254,7 +254,7 @@ async function getStreams(tmdbId, mediaType, season, episode) {
       };
     });
 
-    const streams = NX.dedupe(resolved.filter(Boolean));
+    const streams = await NX.postProcess(resolved.filter(Boolean));
     log(`✓ ${streams.length} streams en ${((Date.now() - start) / 1000).toFixed(2)}s`);
     return streams;
   } catch (e) {

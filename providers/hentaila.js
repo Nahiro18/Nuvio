@@ -310,6 +310,10 @@ var require_pack = __commonJS({
       if (srcArr) return abs(cleanUrl(srcArr[1]), base);
       var streamUrls = text.match(/stream_urls?\s*[:=]\s*\[?\s*["']([^"']+)["']/i);
       if (streamUrls) return abs(cleanUrl(streamUrls[1]), base);
+      var xvsUrl = text.match(/XVSPlaybackGuard\.create\(\s*\{[^}]*["']url["']\s*:\s*["']([^"']+)["']/i);
+      if (xvsUrl) return abs(cleanUrl(xvsUrl[1]), base);
+      var urlField = text.match(/["']url["']\s*:\s*["'](https?:\/\/[^"']+\.(?:m3u8|mp4)[^"']*)["']/i);
+      if (urlField) return abs(cleanUrl(urlField[1]), base);
       var fileM = text.match(/\bfile\s*[:=]\s*["']([^"']+\.(?:m3u8|mp4)[^"']*)["']/i);
       if (fileM) return abs(cleanUrl(fileM[1]), base);
       var hls = text.match(/["']hls[234]["']\s*:\s*["']([^"']+)["']/i);
@@ -485,13 +489,27 @@ var require_pack = __commonJS({
       var referer = refOf(url, ctx);
       var vHeaders = { Referer: referer, "Accept-Language": "es-MX,es;q=0.9,en;q=0.8" };
       var finish = function(html, target) {
-        var unpacked = unpackAll(html);
-        var media = findMedia(unpacked, target) || findMedia(html, target);
+        var guard = String(html || "").match(/XVSPlaybackGuard\.create\(\s*\{([\s\S]*?)\}\s*\)/);
+        var media = "";
+        var cred = "";
+        if (guard) {
+          var credM = guard[1].match(/["']credential["']\s*:\s*["']([^"']+)["']/i);
+          var urlM = guard[1].match(/["']url["']\s*:\s*["']([^"']+)["']/i);
+          if (credM) cred = credM[1];
+          if (urlM) media = cleanUrl(urlM[1]);
+        }
+        if (!cred) {
+          var anyCred = String(html || "").match(/["']credential["']\s*:\s*["']([^"']+)["']/i);
+          if (anyCred) cred = anyCred[1];
+        }
+        if (!media) {
+          var unpacked = unpackAll(html);
+          media = findMedia(unpacked, target) || findMedia(html, target);
+        }
         if (!media) return null;
-        var cred = (html.match(/"credential"\s*:\s*"([a-f0-9]{32,64})"/i) || [])[1] || "";
-        var vHeaders2 = { Referer: origin + "/", "User-Agent": UA2 };
-        if (cred) vHeaders2["X-XVS-Playback"] = cred;
-        return { url: media, quality: inferQuality(media), headers: vHeaders2 };
+        var outHeaders = { Referer: origin + "/", "User-Agent": UA2 };
+        if (cred) outHeaders["X-XVS-Playback"] = cred;
+        return { url: media, quality: inferQuality(media), headers: outHeaders };
       };
       return httpGet2(url, vHeaders, 15e3).then(function(r) {
         if (!r || !r.text) return null;
@@ -782,7 +800,7 @@ var require_pack = __commonJS({
       { hosts: ["vgfplay.com", "v6embed.com", "vidguard.to", "vidguard.xyz", "vembed.net", "vid-guard.com"], fn: resolveVidguard, name: "VidGuard" },
       { hosts: ["yourupload.com", "yourupload.to"], fn: resolveYourupload, name: "YourUpload" },
       { hosts: ["fastream.to", "fastream.sx", "fastream.cc"], fn: resolveFastream, name: "Fastream" },
-      { hosts: ["videoapp.zip", "videoapi.la"], fn: null, name: "VideoApp" },
+      { hosts: ["videoapp.zip", "videoapi.la", "videoapp.mov"], fn: null, name: "VideoApp" },
       { hosts: ["hqq.tv", "netu.tv", "netu.ac", "waaw.tv"], fn: null, name: "Netu", skip: true },
       { hosts: ["mega.nz", "mega.co.nz"], fn: null, name: "Mega", skip: true },
       { hosts: ["my.mail.ru", "mail.ru"], fn: null, name: "MailRu", skip: true },
@@ -909,9 +927,13 @@ var require_pack = __commonJS({
       if (!res || !res.url) return Promise.resolve(null);
       if (!looksLikeMedia(res.url)) return Promise.resolve(res);
       var hdrs = {};
-      if (res.headers && res.headers.Referer) hdrs.Referer = res.headers.Referer;
-      else if (ref) hdrs.Referer = ref;
-      if (res.headers && res.headers["User-Agent"]) hdrs["User-Agent"] = res.headers["User-Agent"];
+      if (res.headers) {
+        for (var k in res.headers) {
+          if (Object.prototype.hasOwnProperty.call(res.headers, k)) hdrs[k] = res.headers[k];
+        }
+      }
+      if (!hdrs.Referer && ref) hdrs.Referer = ref;
+      if (!hdrs["User-Agent"]) hdrs["User-Agent"] = UA2;
       return fetch(res.url, { method: "HEAD", headers: hdrs, redirect: "follow" }).then(function(hr) {
         var st = hr && hr.status;
         if (st === 405 || st === 501) {
@@ -923,6 +945,48 @@ var require_pack = __commonJS({
         return res;
       });
     }
+    function enrichStream(res) {
+      if (!res || !res.url) return Promise.resolve(res);
+      var out = res;
+      var q = String(res.quality || "");
+      var needsQ = !q || q === "Unknown" || q.indexOf("[object") >= 0 || typeof res.quality !== "string";
+      var isM3u8 = /\.m3u8(?:[?#]|$)/i.test(String(res.url));
+      var isDirect = /\.(mp4|mkv|webm)(?:[?#]|$)/i.test(String(res.url));
+      var headers = res.headers || {};
+      if (needsQ && isM3u8) {
+        return qualityOf(res.url, headers).then(function(detected) {
+          if (detected && detected !== "Unknown") {
+            out = Object.assign({}, res, { quality: detected });
+            if (out.title && (String(out.title).indexOf("Unknown") === 0 || String(out.title).indexOf("[object") === 0)) {
+              out.title = String(out.title).replace(/^(Unknown|\[object Promise\])/, detected);
+            }
+          }
+          return out;
+        }).catch(function() {
+          return out;
+        });
+      }
+      if (isDirect && !res.size && typeof fetch === "function") {
+        var hdrs = {};
+        for (var k in headers) {
+          if (Object.prototype.hasOwnProperty.call(headers, k)) hdrs[k] = headers[k];
+        }
+        if (!hdrs["User-Agent"]) hdrs["User-Agent"] = UA2;
+        return fetch(res.url, { method: "HEAD", headers: hdrs, redirect: "follow" }).then(function(hr) {
+          var len = hr && hr.headers && typeof hr.headers.get === "function" ? hr.headers.get("content-length") : null;
+          var n = len ? parseInt(len, 10) : 0;
+          if (n > 0) {
+            var copy = Object.assign({}, res);
+            copy.size = n >= 1073741824 ? (n / 1073741824).toFixed(2) + "GB" : n >= 1048576 ? (n / 1048576).toFixed(1) + "MB" : n + "B";
+            return copy;
+          }
+          return out;
+        }).catch(function() {
+          return out;
+        });
+      }
+      return Promise.resolve(out);
+    }
     function resolveAny(url, depth, ctx) {
       if (!url || !/^https?:/i.test(url)) return Promise.resolve(null);
       var ref = ctx && ctx.referer ? ctx.referer : null;
@@ -930,18 +994,62 @@ var require_pack = __commonJS({
       if (entry && entry.skip) return Promise.resolve(null);
       if (entry && entry.fn) {
         return entry.fn(url, ctx).then(function(res) {
-          if (res && res.url) return validateStream(res, ref);
+          if (res && res.url) return validateStream(res, ref).then(enrichStream);
           return resolveGeneric(url, depth || 0, ctx).then(function(g) {
-            return g && g.url ? validateStream(g, ref) : g;
+            return g && g.url ? validateStream(g, ref).then(enrichStream) : g;
           });
         }).catch(function() {
           return resolveGeneric(url, depth || 0, ctx).then(function(g) {
-            return g && g.url ? validateStream(g, ref) : g;
+            return g && g.url ? validateStream(g, ref).then(enrichStream) : g;
           });
         });
       }
       return resolveGeneric(url, depth || 0, ctx).then(function(g) {
-        return g && g.url ? validateStream(g, ref) : g;
+        return g && g.url ? validateStream(g, ref).then(enrichStream) : g;
+      });
+    }
+    function postProcess(list) {
+      (list || []).forEach(function(it2) {
+        if (!it2) return;
+        if (typeof it2.quality !== "string" || String(it2.quality).indexOf("[object") >= 0) {
+          it2.quality = "Unknown";
+        }
+        if (typeof it2.title === "string") {
+          it2.title = it2.title.replace(/^\[object Promise\]/, "Unknown");
+        }
+      });
+      var base = dedupe(list);
+      if (!base || !base.length || typeof fetch !== "function") return Promise.resolve(base);
+      var jobs = [];
+      for (var i = 0; i < base.length && jobs.length < 3; i++) {
+        var it = base[i];
+        var q = String(it.quality || "");
+        var badQ = !q || q === "Unknown" || q.indexOf("[object") >= 0 || typeof it.quality !== "string";
+        if (badQ && /\.m3u8(?:[?#]|$)/i.test(String(it.url))) jobs.push(it);
+      }
+      var directJobs = [];
+      for (var j = 0; j < base.length && directJobs.length < 2; j++) {
+        var dj = base[j];
+        if (!dj.size && /\.(mp4|mkv|webm)(?:[?#]|$)/i.test(String(dj.url))) directJobs.push(dj);
+      }
+      if (!jobs.length && !directJobs.length) return Promise.resolve(base);
+      var work = [];
+      jobs.forEach(function(it2) {
+        work.push(it2);
+      });
+      directJobs.forEach(function(it2) {
+        if (work.indexOf(it2) < 0) work.push(it2);
+      });
+      return Promise.all(work.map(function(it2) {
+        return enrichStream(it2).then(function(enriched) {
+          if (enriched && enriched !== it2) {
+            var idx = base.indexOf(it2);
+            if (idx >= 0) base[idx] = enriched;
+          }
+        }).catch(function() {
+        });
+      })).then(function() {
+        return dedupe(base);
       });
     }
     function dedupe(list) {
@@ -996,6 +1104,7 @@ var require_pack = __commonJS({
       dedupe,
       labelMap,
       resolveAny,
+      resolveVimeosFast: resolveVimeos,
       serverName,
       qualityOf,
       inferQuality,
@@ -1006,6 +1115,8 @@ var require_pack = __commonJS({
       hostOf,
       abs,
       validateStream,
+      enrichStream,
+      postProcess,
       resolvers: RESOLVERS
     };
   }

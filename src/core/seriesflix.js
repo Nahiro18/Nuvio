@@ -295,8 +295,6 @@ function getStreams(tmdbId, mediaType, season, episode) {
           headers: r.value.headers
         }));
         streams.push(...valid);
-        if (valid.length > 0)
-          break;
       }
       const elapsed = ((Date.now() - startTime) / 1e3).toFixed(2);
       console.log(`[SeriesFlixHD] \u2713 ${streams.length} streams en ${elapsed}s`);

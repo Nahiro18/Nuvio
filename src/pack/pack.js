@@ -356,6 +356,12 @@ function findMediaRaw(text, base) {
   var streamUrls = text.match(/stream_urls?\s*[:=]\s*\[?\s*["']([^"']+)["']/i);
   if (streamUrls) return abs(cleanUrl(streamUrls[1]), base);
 
+  // XVSPlaybackGuard.create({"url":"https://....m3u8?..."}) (vimeos actual)
+  var xvsUrl = text.match(/XVSPlaybackGuard\.create\(\s*\{[^}]*["']url["']\s*:\s*["']([^"']+)["']/i);
+  if (xvsUrl) return abs(cleanUrl(xvsUrl[1]), base);
+  var urlField = text.match(/["']url["']\s*:\s*["'](https?:\/\/[^"']+\.(?:m3u8|mp4)[^"']*)["']/i);
+  if (urlField) return abs(cleanUrl(urlField[1]), base);
+
   // file:"..." / "file":"..." / file: "..."
   var fileM = text.match(/\bfile\s*[:=]\s*["']([^"']+\.(?:m3u8|mp4)[^"']*)["']/i);
   if (fileM) return abs(cleanUrl(fileM[1]), base);
@@ -567,21 +573,39 @@ function resolveGoodstream(url, ctx) {
   });
 }
 
-/** Vimeos — resuelve el desafío anti-bot (POST con pg_challenge) */
+/** Vimeos — resuelve el desafío anti-bot (POST con pg_challenge).
+ *  La respuesta actual trae XVSPlaybackGuard.create({"credential":...,"url":...});
+ *  esa URL es la que hay que entregar, junto con X-XVS-Playback. */
 function resolveVimeos(url, ctx) {
   var origin = (url.match(/^(https?:\/\/[^\/]+)/) || [])[1] || "https://vimeos.net";
   var referer = refOf(url, ctx);
   var vHeaders = { Referer: referer, "Accept-Language": "es-MX,es;q=0.9,en;q=0.8" };
   var finish = function (html, target) {
-    var unpacked = unpackAll(html);
-    var media = findMedia(unpacked, target) || findMedia(html, target);
+    // 1) XVSPlaybackGuard.create({"credential":"...","url":"https://...m3u8?..."}):
+    //    credencial larga (no solo hex 32-64) y URL explícita en el mismo objeto.
+    var guard = String(html || "").match(/XVSPlaybackGuard\.create\(\s*\{([\s\S]*?)\}\s*\)/);
+    var media = "";
+    var cred = "";
+    if (guard) {
+      var credM = guard[1].match(/["']credential["']\s*:\s*["']([^"']+)["']/i);
+      var urlM = guard[1].match(/["']url["']\s*:\s*["']([^"']+)["']/i);
+      if (credM) cred = credM[1];
+      if (urlM) media = cleanUrl(urlM[1]);
+    }
+    if (!cred) {
+      var anyCred = String(html || "").match(/["']credential["']\s*:\s*["']([^"']+)["']/i);
+      if (anyCred) cred = anyCred[1];
+    }
+    if (!media) {
+      var unpacked = unpackAll(html);
+      media = findMedia(unpacked, target) || findMedia(html, target);
+    }
     if (!media) return null;
     // Vimeos protege el HLS con un credential que debe enviarse como X-XVS-Playback
     // en CADA petición de media; without it the m3u8 responde 403.
-    var cred = (html.match(/"credential"\s*:\s*"([a-f0-9]{32,64})"/i) || [])[1] || "";
-    var vHeaders = { Referer: origin + "/", "User-Agent": UA };
-    if (cred) vHeaders["X-XVS-Playback"] = cred;
-    return { url: media, quality: inferQuality(media), headers: vHeaders };
+    var outHeaders = { Referer: origin + "/", "User-Agent": UA };
+    if (cred) outHeaders["X-XVS-Playback"] = cred;
+    return { url: media, quality: inferQuality(media), headers: outHeaders };
   };
   return httpGet(url, vHeaders, 15000).then(function (r) {
     if (!r || !r.text) return null;
@@ -910,7 +934,7 @@ var RESOLVERS = [
   { hosts: ["vgfplay.com", "v6embed.com", "vidguard.to", "vidguard.xyz", "vembed.net", "vid-guard.com"], fn: resolveVidguard, name: "VidGuard" },
   { hosts: ["yourupload.com", "yourupload.to"], fn: resolveYourupload, name: "YourUpload" },
   { hosts: ["fastream.to", "fastream.sx", "fastream.cc"], fn: resolveFastream, name: "Fastream" },
-  { hosts: ["videoapp.zip", "videoapi.la"], fn: null, name: "VideoApp" },
+  { hosts: ["videoapp.zip", "videoapi.la", "videoapp.mov"], fn: null, name: "VideoApp" },
   { hosts: ["hqq.tv", "netu.tv", "netu.ac", "waaw.tv"], fn: null, name: "Netu", skip: true },
   { hosts: ["mega.nz", "mega.co.nz"], fn: null, name: "Mega", skip: true },
   { hosts: ["my.mail.ru", "mail.ru"], fn: null, name: "MailRu", skip: true },
@@ -1036,9 +1060,16 @@ function validateStream(res, ref) {
   if (!res || !res.url) return Promise.resolve(null);
   if (!looksLikeMedia(res.url)) return Promise.resolve(res);
   var hdrs = {};
-  if (res.headers && res.headers.Referer) hdrs.Referer = res.headers.Referer;
-  else if (ref) hdrs.Referer = ref;
-  if (res.headers && res.headers["User-Agent"]) hdrs["User-Agent"] = res.headers["User-Agent"];
+  // Copiar TODOS los headers del resolver (X-XVS-Playback de Vimeos, Cookie,
+  // Authorization, Origin...): sin ellos la validación HEAD da 403 aunque el
+  // stream sí sirva en el reproductor, y se descartaba el único mirror bueno.
+  if (res.headers) {
+    for (var k in res.headers) {
+      if (Object.prototype.hasOwnProperty.call(res.headers, k)) hdrs[k] = res.headers[k];
+    }
+  }
+  if (!hdrs.Referer && ref) hdrs.Referer = ref;
+  if (!hdrs["User-Agent"]) hdrs["User-Agent"] = UA;
   return fetch(res.url, { method: "HEAD", headers: hdrs, redirect: "follow" })
     .then(function (hr) {
       var st = hr && hr.status;
@@ -1056,6 +1087,60 @@ function validateStream(res, ref) {
     });
 }
 
+/** Enriquece un stream ya validado: si la quality quedó "Unknown" en un HLS,
+ *  pide la playlist master y lee la mejor RESOLUTION real (evita el "CAM"
+ *  cuando el mirror sí es HD pero la URL no trae la etiqueta). También
+ *  rellena `size` desde Content-Length cuando es un MP4. No borra streams:
+ *  ante cualquier error devuelve el objeto tal cual. */
+function enrichStream(res) {
+  if (!res || !res.url) return Promise.resolve(res);
+  var out = res;
+  var q = String(res.quality || "");
+  var needsQ = !q || q === "Unknown" || q.indexOf("[object") >= 0 || typeof res.quality !== "string";
+  var isM3u8 = /\.m3u8(?:[?#]|$)/i.test(String(res.url));
+  var isDirect = /\.(mp4|mkv|webm)(?:[?#]|$)/i.test(String(res.url));
+  var headers = res.headers || {};
+  if (needsQ && isM3u8) {
+    return qualityOf(res.url, headers).then(function (detected) {
+      if (detected && detected !== "Unknown") {
+        out = Object.assign({}, res, { quality: detected });
+        // Reflejar también en el título si este empezaba por Unknown o traía
+        // la Promise sin resolver ("[object Promise] · Latino · ...")
+        if (out.title && (String(out.title).indexOf("Unknown") === 0 || String(out.title).indexOf("[object") === 0)) {
+          out.title = String(out.title).replace(/^(Unknown|\[object Promise\])/, detected);
+        }
+      }
+      return out;
+    }).catch(function () { return out; });
+  }
+  if (isDirect && !res.size && typeof fetch === "function") {
+    var hdrs = {};
+    for (var k in headers) {
+      if (Object.prototype.hasOwnProperty.call(headers, k)) hdrs[k] = headers[k];
+    }
+    if (!hdrs["User-Agent"]) hdrs["User-Agent"] = UA;
+    return fetch(res.url, { method: "HEAD", headers: hdrs, redirect: "follow" })
+      .then(function (hr) {
+        var len = hr && hr.headers && typeof hr.headers.get === "function"
+          ? hr.headers.get("content-length")
+          : null;
+        var n = len ? parseInt(len, 10) : 0;
+        if (n > 0) {
+          var copy = Object.assign({}, res);
+          copy.size = n >= 1073741824
+            ? (n / 1073741824).toFixed(2) + "GB"
+            : n >= 1048576
+              ? (n / 1048576).toFixed(1) + "MB"
+              : n + "B";
+          return copy;
+        }
+        return out;
+      })
+      .catch(function () { return out; });
+  }
+  return Promise.resolve(out);
+}
+
 /** Punto de entrada único (con validación previa a la entrega) */
 function resolveAny(url, depth, ctx) {
   if (!url || !/^https?:/i.test(url)) return Promise.resolve(null);
@@ -1064,24 +1149,72 @@ function resolveAny(url, depth, ctx) {
   if (entry && entry.skip) return Promise.resolve(null);
   if (entry && entry.fn) {
     return entry.fn(url, ctx).then(function (res) {
-      if (res && res.url) return validateStream(res, ref);
+      if (res && res.url) return validateStream(res, ref).then(enrichStream);
       return resolveGeneric(url, depth || 0, ctx).then(function (g) {
-        return g && g.url ? validateStream(g, ref) : g;
+        return g && g.url ? validateStream(g, ref).then(enrichStream) : g;
       });
     }).catch(function () {
       return resolveGeneric(url, depth || 0, ctx).then(function (g) {
-        return g && g.url ? validateStream(g, ref) : g;
+        return g && g.url ? validateStream(g, ref).then(enrichStream) : g;
       });
     });
   }
   return resolveGeneric(url, depth || 0, ctx).then(function (g) {
-    return g && g.url ? validateStream(g, ref) : g;
+    return g && g.url ? validateStream(g, ref).then(enrichStream) : g;
   });
 }
 
 /** Elimina streams duplicados y ordena: primero los que sí reproducen
  *  probable (calidad conocida / HLS), luego Unknown. Así el que sirve
  *  (p. ej. el VOE 720p) queda arriba y los "Unknown" que fallan abajo. */
+/** Post-proceso final de un provider: dedupe+orden y, para los que quedan
+ *  en "Unknown", intenta leer la calidad real de la playlist (HLS) y/o el
+ *  tamaño (MP4). Nunca descarta por esto: si HEAD/GET fallan, el stream
+ *  queda igual. Acotado a los primeros Unknown para no pasarse del timeout
+ *  del plugin (60s en QuickJS). */
+function postProcess(list) {
+  // Normalizar calidades rotas antes de ordenar (p. ej. "[object Promise]"
+  // de cores que no hacen await a smartQuality).
+  (list || []).forEach(function (it) {
+    if (!it) return;
+    if (typeof it.quality !== "string" || String(it.quality).indexOf("[object") >= 0) {
+      it.quality = "Unknown";
+    }
+    if (typeof it.title === "string") {
+      it.title = it.title.replace(/^\[object Promise\]/, "Unknown");
+    }
+  });
+  var base = dedupe(list);
+  if (!base || !base.length || typeof fetch !== "function") return Promise.resolve(base);
+  var jobs = [];
+  for (var i = 0; i < base.length && jobs.length < 3; i++) {
+    var it = base[i];
+    var q = String(it.quality || "");
+    var badQ = !q || q === "Unknown" || q.indexOf("[object") >= 0 || typeof it.quality !== "string";
+    if (badQ && /\.m3u8(?:[?#]|$)/i.test(String(it.url))) jobs.push(it);
+  }
+  var directJobs = [];
+  for (var j = 0; j < base.length && directJobs.length < 2; j++) {
+    var dj = base[j];
+    if (!dj.size && /\.(mp4|mkv|webm)(?:[?#]|$)/i.test(String(dj.url))) directJobs.push(dj);
+  }
+  if (!jobs.length && !directJobs.length) return Promise.resolve(base);
+  var work = [];
+  jobs.forEach(function (it) { work.push(it); });
+  directJobs.forEach(function (it) { if (work.indexOf(it) < 0) work.push(it); });
+  // En paralelo (no en serie): con timeout de 60s por plugin, encadenar
+  // peticiones lentas (p. ej. playlists que demoran) dispara el timeout y
+  // Nuvio descarta TODO el resultado del provider.
+  return Promise.all(work.map(function (it) {
+    return enrichStream(it).then(function (enriched) {
+      if (enriched && enriched !== it) {
+        var idx = base.indexOf(it);
+        if (idx >= 0) base[idx] = enriched;
+      }
+    }).catch(function () {});
+  })).then(function () { return dedupe(base); });
+}
+
 function dedupe(list) {
   var seen = {};
   var out = [];
@@ -1136,6 +1269,7 @@ module.exports = {
   dedupe: dedupe,
   labelMap: labelMap,
   resolveAny: resolveAny,
+  resolveVimeosFast: resolveVimeos,
   serverName: serverName,
   qualityOf: qualityOf,
   inferQuality: inferQuality,
@@ -1146,5 +1280,7 @@ module.exports = {
   hostOf: hostOf,
   abs: abs,
   validateStream: validateStream,
+  enrichStream: enrichStream,
+  postProcess: postProcess,
   resolvers: RESOLVERS
 };

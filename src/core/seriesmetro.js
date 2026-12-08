@@ -294,10 +294,7 @@ function extractStreams(pageUrl, referer) {
           quality: stream.quality,
           headers: stream.headers
         });
-        if (lang === "Latino") {
-          console.log("[SeriesMetro] Latino encontrado, retornando");
-          return streams;
-        }
+        // (antes cortaba al primer Latino: se pierden mirrors HD de otros idiomas)
       } catch (e) {
         console.log(`[SeriesMetro] Error embed ${idx}: ${e.message}`);
       }
