@@ -1,8 +1,8 @@
 {
   "name": "nuvio-providers-latino",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "private": true,
-  "description": "Providers en español para Nuvio Media Hub (FireTV / Hermes)",
+  "description": "Providers en espa\u00f1ol para Nuvio Media Hub (FireTV / Hermes)",
   "scripts": {
     "build": "node build.js",
     "test": "node --dns-result-order=ipv4first test.js"

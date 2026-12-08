@@ -18,7 +18,11 @@ Addon de providers de contenido en español para **Nuvio Media Hub**. Proporcion
 | `seriesflix` | ❌ | ✅ | seriesflixhd.best |
 | **`tioanime`** | ✅ | ✅ | tioanime.com |
 | **`gnulahd`** | ✅ | ✅ | gnulahd.cam |
+| **`allcalidad`** | ✅ | ✅ | allcalidad.cc |
+| **`cuevana3`** | ✅ | ✅ | wv3.cuevana3.eu |
 
+> **Cambios 2.2.0** — Añadidos **AllCalidad** (API REST + reproductor VideoApp) y **Cuevana 3** (fichas `__NEXT_DATA__` con VOE/Dood/StreamWish/VidHide/Filemoon). El pack también conoce `vidhidepro.com`, `vidhideplus.com` y `playmogo.com`.
+>
 > **Cambios 2.1.0** — Se retiraron `peliserieshoy` (el dominio redirige a Google) y `zoowomaniacos` (su API `alternativo3/server.php` devuelve 500 en el dominio nuevo). En su lugar se añadieron **TioAnime** y **GnulaHD**.
 
 ---
@@ -41,9 +45,9 @@ Ahora todos los providers comparten un **pack universal de resolvers** (`src/pac
 | VOE | `voe.sx`, `voe.to`, `loritrainingstate.com`, `cloudwindow-route` |
 | UFOLoad | `iframe.andromedans.live`, `stream.andromedans.live`, `ufoload.com` |
 | StreamWish | `hlswish.com`, `streamwish.com/.to`, `strwish.com`, `vibuxer.com`, `premilkyway.com`, `embedwish.com`, `filelions.com`, `hglink.to`, `playerwish.com` |
-| VidHide | `vidhide.com/.pro`, `finoofy.com`, `minochinos.com`, `dintezuvio.com`, `dramiyos.com`, `callistanise.com` |
+| VidHide | `vidhide.com/.pro/.plus`, `vidhidepro.com`, `finoofy.com`, `minochinos.com`, `dintezuvio.com`, `dramiyos.com`, `callistanise.com` |
 | Filemoon | `filemoon.sx/.to/.com`, `moonembed.pro`, `bysedikamoum.com` |
-| DoodStream | `dood.to/.ws/.yt`, `dooood.com`, `ds2play.com`, `dsvplay.com`, `d000d.com` |
+| DoodStream | `dood.to/.ws/.yt`, `doodstream.com`, `playmogo.com`, `dooood.com`, `ds2play.com`, `dsvplay.com`, `d000d.com` |
 | StreamTape | `streamtape.com/.to/.net`, `stape.fun` |
 | MixDrop | `mixdrop.co/.to/.bz/.si/.ch`, `mixdroop.bz` |
 | OkRu | `ok.ru`, `odnoklassniki.ru` |
