@@ -415,15 +415,20 @@ var __NXPACK = (() => {
         }
         return bestH > 0 ? normalizeRes(bestW, bestH) : "Unknown";
       }
-      function qualityOf(url, headers) {
-        var guessed = inferQuality(url);
-        if (guessed !== "Unknown") return Promise.resolve(guessed);
-        if (!url || url.indexOf(".m3u8") < 0) return Promise.resolve("Unknown");
+      function realQualityOf(url, headers) {
+        if (!url || String(url).indexOf(".m3u8") < 0) return Promise.resolve("Unknown");
         return httpGet(url, headers, 12e3).then(function(r) {
           if (!r || !r.text) return "Unknown";
           return parseMaster(r.text);
         }).catch(function() {
           return "Unknown";
+        });
+      }
+      function qualityOf(url, headers) {
+        var guessed = inferQuality(url);
+        if (guessed !== "Unknown") return Promise.resolve(guessed);
+        return realQualityOf(url, headers).then(function(realQ) {
+          return realQ && realQ !== "Unknown" ? realQ : guessed;
         });
       }
       function refOf(url, ctx, fallback) {
@@ -1299,21 +1304,35 @@ var __NXPACK = (() => {
           return res;
         });
       }
+      function retitleQuality(title, detected) {
+        var t = String(title || "");
+        if (!t) return t;
+        if (/^(Unknown|\[object Promise\])/.test(t)) {
+          return t.replace(/^(Unknown|\[object Promise\])/, detected);
+        }
+        if (/^(4K|2160p|1440p|1080p|720p|480p|360p|240p|HD|CAM|TS|HDR)\b/i.test(t)) {
+          return t.replace(/^(4K|2160p|1440p|1080p|720p|480p|360p|240p|HD|CAM|TS|HDR)\b/i, detected);
+        }
+        return t;
+      }
       function enrichStream(res) {
         if (!res || !res.url) return Promise.resolve(res);
         var out = res;
         var q = String(res.quality || "");
-        var needsQ = !q || q === "Unknown" || q.indexOf("[object") >= 0 || typeof res.quality !== "string";
+        var qBad = !q || q === "Unknown" || q.indexOf("[object") >= 0 || typeof res.quality !== "string";
         var isM3u8 = /\.m3u8(?:[?#]|$)/i.test(String(res.url));
         var isDirect = /\.(mp4|mkv|webm)(?:[?#]|$)/i.test(String(res.url));
         var headers = res.headers || {};
-        if (needsQ && isM3u8) {
-          return qualityOf(res.url, headers).then(function(detected) {
-            if (detected && detected !== "Unknown") {
-              out = Object.assign({}, res, { quality: detected });
-              if (out.title && (String(out.title).indexOf("Unknown") === 0 || String(out.title).indexOf("[object") === 0)) {
-                out.title = String(out.title).replace(/^(Unknown|\[object Promise\])/, detected);
-              }
+        if (isM3u8) {
+          return realQualityOf(res.url, headers).then(function(detected) {
+            var inferred = inferQuality(res.url);
+            var finalQ = detected && detected !== "Unknown" ? detected : qBad ? inferred : q;
+            if (finalQ && finalQ !== "Unknown" && finalQ !== res.quality) {
+              out = Object.assign({}, res, { quality: finalQ });
+              if (out.title) out.title = retitleQuality(out.title, finalQ);
+            } else if (qBad && inferred && inferred !== "Unknown") {
+              out = Object.assign({}, res, { quality: inferred });
+              if (out.title) out.title = retitleQuality(out.title, inferred);
             }
             return out;
           }).catch(function() {
@@ -1375,11 +1394,9 @@ var __NXPACK = (() => {
         var base = dedupe(list);
         if (!base || !base.length || typeof fetch !== "function") return Promise.resolve(base);
         var jobs = [];
-        for (var i = 0; i < base.length && jobs.length < 3; i++) {
+        for (var i = 0; i < base.length && jobs.length < 4; i++) {
           var it = base[i];
-          var q = String(it.quality || "");
-          var badQ = !q || q === "Unknown" || q.indexOf("[object") >= 0 || typeof it.quality !== "string";
-          if (badQ && /\.m3u8(?:[?#]|$)/i.test(String(it.url))) jobs.push(it);
+          if (/\.m3u8(?:[?#]|$)/i.test(String(it.url))) jobs.push(it);
         }
         var directJobs = [];
         for (var j = 0; j < base.length && directJobs.length < 2; j++) {
@@ -1470,6 +1487,7 @@ var __NXPACK = (() => {
         abs,
         validateStream,
         enrichStream,
+        realQualityOf,
         postProcess,
         resolvers: RESOLVERS
       };
