@@ -1392,6 +1392,17 @@ var __NXPACK = (() => {
           return null;
         });
       }
+      function resolveDotanborito(url, ctx) {
+        var m = String(url || "").match(/\/play\/([A-Za-z0-9_-]+)/);
+        if (!m) return Promise.resolve(null);
+        var media = "https://cdn.dotanborito.net/m3u8/" + m[1];
+        return httpGet(media, { Referer: refOf(url, ctx) }, 15e3).then(function(r) {
+          if (!r || !r.ok || !r.text || r.text.indexOf("#EXTM3U") !== 0) return null;
+          return { url: media, quality: "Unknown", headers: { Referer: refOf(url, ctx), "User-Agent": UA } };
+        }).catch(function() {
+          return null;
+        });
+      }
       function resolveYourupload(url, ctx) {
         return httpGet(url, { Referer: refOf(url, ctx) }, 15e3).then(function(r) {
           if (!r || !r.ok || !r.text) return null;
@@ -1460,6 +1471,7 @@ var __NXPACK = (() => {
         { hosts: ["streamtape.com", "streamtape.to", "streamtape.net", "streamtape.xyz", "stape.fun", "shodh"], fn: resolveStreamtape, name: "StreamTape" },
         { hosts: ["mixdrop.co", "mixdrop.to", "mixdrop.bz", "mixdroop.bz", "mixdrop.si", "mixdrop.ch", "m1xdrop.net", "mixdrop.ag", "mixdrop.top"], fn: resolveMixdrop, name: "MixDrop" },
         { hosts: ["mp4upload.com"], fn: resolveMp4upload, name: "Mp4upload" },
+        { hosts: ["dotanborito.net"], fn: resolveDotanborito, name: "VIP" },
         { hosts: ["ok.ru", "odnoklassniki.ru"], fn: resolveOkru, name: "OkRu" },
         { hosts: ["uqload.com", "uqload.to", "uqload.co", "uqload.sbs", "uqload.cx"], fn: resolvePacked, name: "Uqload" },
         { hosts: ["lulustream.com", "luluvdo.com", "lulu.sh", "luluvid.com"], fn: resolvePacked, name: "LuluStream" },

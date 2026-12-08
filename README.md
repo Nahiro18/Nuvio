@@ -22,7 +22,10 @@ Addon de providers de contenido en español para **Nuvio Media Hub**. Proporcion
 | **`cuevana3`** | ✅ | ✅ | wv3.cuevana3.eu |
 | **`jkanime`** | ✅ | ✅ | jkanime.net |
 | **`hentaijk`** | ✅ | ✅ | hentaijk.com |
+| **`hentaila`** | ✅ | ✅ | hentaila.com |
 
+> **Cambios 2.5.0** — Añadido **HentaiLA** (`src/providers/hentaila.js`, activo por defecto): buscador `/catalogo?search=`, fichas `/media/<slug>`, episodios `/media/<slug>/<n>` y objeto `embeds:{SUB:[...]}`. El pack suma el resolver **VIP/dotaborito** (`cdn.dotanborito.net/play/<hash>` → `/m3u8/<hash>` verificado) y el host `ryderjet.com` (VidHide) ya resuelve vía genérico.
+>
 > **Cambios 2.4.0** — Añadidos **JkAnime** y **HentaiJk** (comparten lógica en `src/providers/jkcommon.js`: buscador `/buscar`, `var servers` con URLs en base64, películas en `/pelicula/` y temporadas por slug). El pack suma hosts de estos sitios (`hgcloud.to`, `bysekoze.com`, `mixdrop.top`, `d-s.io`) y un resolver específico para **Mp4upload** (su embed trae el `<video src>` directo; el genérico confundía la extensión de la ruta con el `.mp4` del dominio). Verificado end-to-end en ambos sitios (VOE/Mp4upload; algunos mirrors como hgcloud/bysekoze/playmogo no resuelven desde Node).
 >
 > **Cambios 2.3.0** — Reparación de streams. **Vimeos** ahora resuelve su desafío anti-bot (form `pg_challenge` + cabeceras `Sec-Fetch`) y envía el credential `X-XVS-Playback` que exige su HLS; esto devuelve la reproducción en **LaMovie, CineCalidad, HackStore y AllCalidad**. **Cuevana 3** corregido (el slug del buscador incluía `movies/<id>/`; la ficha solo necesita el último segmento). **HackStore** prueba varias variantes de slug (con/sin año, título original). Resolver genérico con soporte para el mismo patrón de desafío y nuevos alias (`doo.lat`, `dood.pm`). Verificado end-to-end: HLS 200 con 4 variantes de calidad y audio español.
@@ -57,6 +60,7 @@ Ahora todos los providers comparten un **pack universal de resolvers** (`src/pac
 | StreamTape | `streamtape.com/.to/.net`, `stape.fun` |
 | MixDrop | `mixdrop.co/.to/.bz/.si/.ch/.top`, `mixdroop.bz` |
 | Mp4upload | `mp4upload.com` |
+| VIP (Dotanborito) | `dotanborito.net` |
 | OkRu | `ok.ru`, `odnoklassniki.ru` |
 | Uqload / LuluStream / Vidmoly | `uqload.*`, `lulustream.com`, `luluvdo.com`, `vidmoly.*` |
 | VidGuard | `vgfplay.com`, `v6embed.com`, `vidguard.to`, `vembed.net` |
@@ -111,7 +115,7 @@ node build.js
 
 - `src/core/*.js` — bundles originales de cada web (capa de scraping, sin tocar).
 - `src/pack/pack.js` — pack universal de resolvers (se compila a `dist/pack.js` y se inyecta).
-- `src/providers/*.js` — providers nuevos escritos desde cero (TioAnime, GnulaHD, AllCalidad, Cuevana3, JkAnime, HentaiJk). JkAnime y HentaiJk comparten `src/providers/jkcommon.js` (no se compila solo; esbuild lo inlinea en cada uno).
+- `src/providers/*.js` — providers nuevos escritos desde cero (TioAnime, GnulaHD, AllCalidad, Cuevana3, JkAnime, HentaiJk, HentaiLA). JkAnime y HentaiJk comparten `src/providers/jkcommon.js` (no se compila solo; esbuild lo inlinea en cada uno).
 - `build.js` — compila el pack, aplica parches puntuales y regenera `providers/*.js`.
 
 Parches aplicados a los bundles originales:

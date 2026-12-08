@@ -281,7 +281,7 @@ function main() {
   }
 
   console.log("→ Compilando providers nuevos...");
-  for (const id of ["tioanime", "gnulahd", "allcalidad", "cuevana3", "jkanime", "hentaijk"]) {
+  for (const id of ["tioanime", "gnulahd", "allcalidad", "cuevana3", "jkanime", "hentaijk", "hentaila"]) {
     buildNew(id);
   }
 

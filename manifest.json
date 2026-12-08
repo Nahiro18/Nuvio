@@ -223,6 +223,22 @@
       "contentLanguage": [
         "es"
       ]
+    },
+    {
+      "id": "hentaila",
+      "name": "HentaiLA",
+      "description": "Hentai en español desde HentaiLA (VIP/dotaborito, VOE, YourUpload, MP4Upload, VidHide y más con el pack universal).",
+      "version": "2.4.0",
+      "author": "KennethJYS",
+      "supportedTypes": [
+        "movie",
+        "tv"
+      ],
+      "filename": "providers/hentaila.js",
+      "enabled": true,
+      "contentLanguage": [
+        "es"
+      ]
     }
   ]
 }
