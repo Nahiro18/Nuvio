@@ -1018,8 +1018,21 @@ var __NXPACK = (() => {
         if (urlField) return abs(cleanUrl(urlField[1]), base);
         var fileM = text.match(/\bfile\s*[:=]\s*["']([^"']+\.(?:m3u8|mp4)[^"']*)["']/i);
         if (fileM) return abs(cleanUrl(fileM[1]), base);
-        var hls = text.match(/["']hls[234]["']\s*:\s*["']([^"']+)["']/i);
-        if (hls) return abs(cleanUrl(hls[1]), base);
+        var hlsTierRe = /["']hls([234])["']\s*:\s*["']([^"']+)["']/gi;
+        var hlsM;
+        var hlsCandidates = [];
+        while ((hlsM = hlsTierRe.exec(text)) !== null) {
+          hlsCandidates.push({ tier: parseInt(hlsM[1], 10), url: cleanUrl(hlsM[2]) });
+        }
+        if (hlsCandidates.length) {
+          hlsCandidates.sort(function(a, b) {
+            var aM3 = /\.m3u8(?:[?#]|$)/i.test(a.url) ? 0 : 1;
+            var bM3 = /\.m3u8(?:[?#]|$)/i.test(b.url) ? 0 : 1;
+            if (aM3 !== bM3) return aM3 - bM3;
+            return b.tier - a.tier;
+          });
+          return abs(hlsCandidates[0].url, base);
+        }
         var master = text.match(/https?:\\?\/\\?\/[^"'\s<>]+?master\.m3u8[^"'\s<>]*/i);
         if (master) return cleanUrl(master[0]);
         var m3u8 = text.match(/https?:\/\/[^"'\s<>\\]+\.m3u8[^"'\s<>\\]*/i);
@@ -1299,10 +1312,39 @@ var __NXPACK = (() => {
         return httpGet(url, { Referer: refOf(url, ctx) }, 15e3).then(function(r) {
           if (!r || !r.ok || !r.text) return null;
           var unpacked = unpackAll(r.text);
-          var media = findMedia(unpacked, url) || findMedia(r.text, url);
-          if (!media) return null;
+          var text = unpacked && unpacked.length ? unpacked + "\n" + r.text : r.text;
+          var cands = [];
+          var mm;
+          var re = /"hls([234])"\s*:\s*"(https?:[^"]+)"/gi;
+          while ((mm = re.exec(text)) !== null) {
+            cands.push({ tier: parseInt(mm[1], 10), url: cleanUrl(mm[2]) });
+          }
+          cands.sort(function(a, b) {
+            var aM3 = /\.m3u8(?:[?#]|$)/i.test(a.url) ? 0 : 1;
+            var bM3 = /\.m3u8(?:[?#]|$)/i.test(b.url) ? 0 : 1;
+            if (aM3 !== bM3) return aM3 - bM3;
+            return b.tier - a.tier;
+          });
+          if (!cands.length) {
+            var media0 = findMedia(unpacked, url) || findMedia(r.text, url);
+            if (!media0) return null;
+            cands = [{ tier: 2, url: media0 }];
+          }
           var origin = (url.match(/^(https?:\/\/[^\/]+)/) || [])[1] || "";
-          return { url: media, quality: inferQuality(media), headers: { Referer: origin + "/", Origin: origin, "User-Agent": UA } };
+          var ref = refOf(url, ctx);
+          if (!/^https?:/i.test(ref)) ref = url;
+          var headers = { Referer: ref, Origin: origin, "User-Agent": UA };
+          var tryNext = function(idx) {
+            if (idx >= cands.length) return Promise.resolve(null);
+            var cand = cands[idx];
+            var res = { url: cand.url, quality: inferQuality(cand.url), headers };
+            return validateStream(res, ref).then(function(kept) {
+              return kept || tryNext(idx + 1);
+            }).catch(function() {
+              return tryNext(idx + 1);
+            });
+          };
+          return tryNext(0);
         }).catch(function() {
           return null;
         });
@@ -1428,15 +1470,28 @@ var __NXPACK = (() => {
               var metaData = JSON.parse(options.flashvars.metadata.replace(/\\&/g, "&").replace(/\\"/g, '"'));
               var videos = metaData.videos || [];
               var best = null;
+              var bestH = -1;
               for (var i = 0; i < videos.length; i++) {
-                if (!best || (videos[i].name || "") > (best.name || "")) best = videos[i];
+                var nm = String(videos[i].name || "").toLowerCase();
+                var numM = nm.match(/(\d{3,4})/);
+                var hh = numM ? parseInt(numM[1], 10) : nm.indexOf("full") >= 0 ? 1080 : nm.indexOf("hd") >= 0 ? 720 : nm.indexOf("sd") >= 0 ? 480 : 0;
+                if (hh > bestH) {
+                  bestH = hh;
+                  best = videos[i];
+                }
               }
               if (best && best.url) {
                 var vurl = best.url.replace(/\\&/g, "&").replace(/\\/g, "");
-                return { url: vurl, quality: inferQuality(vurl), headers: { Referer: "https://ok.ru/", "User-Agent": UA } };
+                var bq = bestH >= 1080 ? "1080p" : bestH >= 720 ? "720p" : bestH >= 480 ? "480p" : inferQuality(vurl);
+                return { url: vurl, quality: bq, headers: { Referer: "https://ok.ru/", "User-Agent": UA } };
               }
             } catch (e) {
             }
+          }
+          var hlsM = html.match(/ondemandHls[^"']*["'](https?:[^"']+?\.m3u8[^"']*)["']/i) || html.match(/["'](https?:[^"']*ondemand[^"']*\.m3u8[^"']*)["']/i);
+          if (hlsM) {
+            var hu = cleanUrl(hlsM[1]).replace(/&quot;/g, "&");
+            return { url: hu, quality: inferQuality(hu), headers: { Referer: "https://ok.ru/", "User-Agent": UA } };
           }
           var direct = html.match(/["'](https?:[^"']+?\.m3u8[^"']*)["']/i);
           if (direct) {
@@ -1444,6 +1499,45 @@ var __NXPACK = (() => {
             return { url: du, quality: inferQuality(du), headers: { Referer: "https://ok.ru/" } };
           }
           return null;
+        }).catch(function() {
+          return null;
+        });
+      }
+      function resolveDailymotion(url, ctx) {
+        var ref = refOf(url, ctx);
+        var fetchMeta = function(videoId) {
+          return httpGet("https://www.dailymotion.com/player/metadata/video/" + videoId, { Referer: ref, Accept: "application/json" }, 15e3).then(function(r) {
+            if (!r || !r.text) return null;
+            var data = null;
+            try {
+              data = JSON.parse(r.text);
+            } catch (e) {
+              return null;
+            }
+            var auto = data && data.qualities && data.qualities.auto && data.qualities.auto[0];
+            var mediaUrl = auto && auto.url ? cleanUrl(auto.url) : "";
+            if (!mediaUrl) {
+              var qs = data && data.qualities || {};
+              for (var k in qs) {
+                if (qs[k] && qs[k][0] && qs[k][0].url) {
+                  mediaUrl = cleanUrl(qs[k][0].url);
+                  break;
+                }
+              }
+            }
+            if (!mediaUrl) return null;
+            return { url: mediaUrl, quality: inferQuality(mediaUrl), headers: { Referer: "https://www.dailymotion.com/", "User-Agent": UA } };
+          }).catch(function() {
+            return null;
+          });
+        };
+        var directId = String(url || "").match(/\/video\/([A-Za-z0-9]+)/);
+        if (directId) return fetchMeta(directId[1]);
+        return httpGet(url, { Referer: ref }, 15e3).then(function(r) {
+          if (!r || !r.text) return null;
+          var idM = r.text.match(/player\/metadata\/video\/([A-Za-z0-9]+)/) || r.text.match(/"id"\s*:\s*"(x[A-Za-z0-9]+)"/) || r.text.match(/og:video[^>]*content="[^"]*\/video\/([A-Za-z0-9]+)/i);
+          if (!idM) return null;
+          return fetchMeta(idM[1]);
         }).catch(function() {
           return null;
         });
@@ -1566,6 +1660,7 @@ var __NXPACK = (() => {
         { hosts: ["mp4upload.com"], fn: resolveMp4upload, name: "Mp4upload" },
         { hosts: ["dotanborito.net"], fn: resolveDotanborito, name: "VIP" },
         { hosts: ["ok.ru", "odnoklassniki.ru"], fn: resolveOkru, name: "OkRu" },
+        { hosts: ["dailymotion.com"], fn: resolveDailymotion, name: "Dailymotion" },
         { hosts: ["uqload.com", "uqload.to", "uqload.co", "uqload.sbs", "uqload.cx"], fn: resolvePacked, name: "Uqload" },
         { hosts: ["lulustream.com", "luluvdo.com", "lulu.sh", "luluvid.com"], fn: resolvePacked, name: "LuluStream" },
         { hosts: ["vidmoly.to", "vidmoly.me", "vidmoly.net", "vidmoly.biz"], fn: resolvePacked, name: "Vidmoly" },
@@ -1713,6 +1808,9 @@ var __NXPACK = (() => {
             return res;
           }
           if (st >= 200 && st < 400) return res;
+          if (st === 502 || st === 503 || st === 504) {
+            return res;
+          }
           return null;
         }).catch(function() {
           return res;
