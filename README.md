@@ -20,7 +20,11 @@ Addon de providers de contenido en español para **Nuvio Media Hub**. Proporcion
 | **`gnulahd`** | ✅ | ✅ | gnulahd.cam |
 | **`allcalidad`** | ✅ | ✅ | allcalidad.cc |
 | **`cuevana3`** | ✅ | ✅ | wv3.cuevana3.eu |
+| **`jkanime`** | ✅ | ✅ | jkanime.net |
+| **`hentaijk`** | ✅ | ✅ | hentaijk.com (desactivado por defecto) |
 
+> **Cambios 2.4.0** — Añadidos **JkAnime** y **HentaiJk** (comparten lógica en `src/providers/jkcommon.js`: buscador `/buscar`, `var servers` con URLs en base64, películas en `/pelicula/` y temporadas por slug). **HentaiJk va con `"enabled": false`** en el manifest; actívala a mano si la quieres usar. El pack suma hosts de estos sitios (`hgcloud.to`, `bysekoze.com`, `mixdrop.top`, `d-s.io`) y un resolver específico para **Mp4upload** (su embed trae el `<video src>` directo; el genérico confundía la extensión de la ruta con el `.mp4` del dominio). Verificado end-to-end en ambos sitios (VOE/Mp4upload; algunos mirrors como hgcloud/bysekoze/playmogo no resuelven desde Node).
+>
 > **Cambios 2.3.0** — Reparación de streams. **Vimeos** ahora resuelve su desafío anti-bot (form `pg_challenge` + cabeceras `Sec-Fetch`) y envía el credential `X-XVS-Playback` que exige su HLS; esto devuelve la reproducción en **LaMovie, CineCalidad, HackStore y AllCalidad**. **Cuevana 3** corregido (el slug del buscador incluía `movies/<id>/`; la ficha solo necesita el último segmento). **HackStore** prueba varias variantes de slug (con/sin año, título original). Resolver genérico con soporte para el mismo patrón de desafío y nuevos alias (`doo.lat`, `dood.pm`). Verificado end-to-end: HLS 200 con 4 variantes de calidad y audio español.
 >
 > **Cambios 2.2.0** — Añadidos **AllCalidad** (API REST + reproductor VideoApp) y **Cuevana 3** (fichas `__NEXT_DATA__` con VOE/Dood/StreamWish/VidHide/Filemoon). El pack también conoce `vidhidepro.com`, `vidhideplus.com` y `playmogo.com`.
@@ -46,12 +50,13 @@ Ahora todos los providers comparten un **pack universal de resolvers** (`src/pac
 |---|---|
 | VOE | `voe.sx`, `voe.to`, `loritrainingstate.com`, `cloudwindow-route` |
 | UFOLoad | `iframe.andromedans.live`, `stream.andromedans.live`, `ufoload.com` |
-| StreamWish | `hlswish.com`, `streamwish.com/.to`, `strwish.com`, `vibuxer.com`, `premilkyway.com`, `embedwish.com`, `filelions.com`, `hglink.to`, `playerwish.com` |
+| StreamWish | `hlswish.com`, `streamwish.com/.to`, `strwish.com`, `vibuxer.com`, `premilkyway.com`, `embedwish.com`, `filelions.com`, `hglink.to`, `playerwish.com`, `hgcloud.to` |
 | VidHide | `vidhide.com/.pro/.plus`, `vidhidepro.com`, `finoofy.com`, `minochinos.com`, `dintezuvio.com`, `dramiyos.com`, `callistanise.com` |
-| Filemoon | `filemoon.sx/.to/.com`, `moonembed.pro`, `bysedikamoum.com` |
-| DoodStream | `dood.to/.ws/.yt`, `doodstream.com`, `playmogo.com`, `dooood.com`, `ds2play.com`, `dsvplay.com`, `d000d.com` |
+| Filemoon | `filemoon.sx/.to/.com`, `moonembed.pro`, `bysedikamoum.com`, `bysekoze.com` |
+| DoodStream | `dood.to/.ws/.yt`, `doodstream.com`, `playmogo.com`, `dooood.com`, `ds2play.com`, `dsvplay.com`, `d000d.com`, `d-s.io` |
 | StreamTape | `streamtape.com/.to/.net`, `stape.fun` |
-| MixDrop | `mixdrop.co/.to/.bz/.si/.ch`, `mixdroop.bz` |
+| MixDrop | `mixdrop.co/.to/.bz/.si/.ch/.top`, `mixdroop.bz` |
+| Mp4upload | `mp4upload.com` |
 | OkRu | `ok.ru`, `odnoklassniki.ru` |
 | Uqload / LuluStream / Vidmoly | `uqload.*`, `lulustream.com`, `luluvdo.com`, `vidmoly.*` |
 | VidGuard | `vgfplay.com`, `v6embed.com`, `vidguard.to`, `vembed.net` |
@@ -86,6 +91,9 @@ node --dns-result-order=ipv4first test.js 209867 tv 1 1 tioanime
 
 # GnulaHD
 node --dns-result-order=ipv4first test.js 550 movie gnulahd
+
+# JkAnime
+node --dns-result-order=ipv4first test.js 1429 tv 1 1 jkanime
 ```
 
 > El flag `--dns-result-order=ipv4first` es necesario para evitar problemas de resolución DNS en Windows.
@@ -103,7 +111,7 @@ node build.js
 
 - `src/core/*.js` — bundles originales de cada web (capa de scraping, sin tocar).
 - `src/pack/pack.js` — pack universal de resolvers (se compila a `dist/pack.js` y se inyecta).
-- `src/providers/*.js` — providers nuevos escritos desde cero (TioAnime, GnulaHD).
+- `src/providers/*.js` — providers nuevos escritos desde cero (TioAnime, GnulaHD, AllCalidad, Cuevana3, JkAnime, HentaiJk). JkAnime y HentaiJk comparten `src/providers/jkcommon.js` (no se compila solo; esbuild lo inlinea en cada uno).
 - `build.js` — compila el pack, aplica parches puntuales y regenera `providers/*.js`.
 
 Parches aplicados a los bundles originales:

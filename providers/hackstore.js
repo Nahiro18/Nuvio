@@ -965,8 +965,14 @@ var __NXPACK = (() => {
         if (master) return cleanUrl(master[0]);
         var m3u8 = text.match(/https?:\/\/[^"'\s<>\\]+\.m3u8[^"'\s<>\\]*/i);
         if (m3u8) return cleanUrl(m3u8[0]);
-        var mp4 = text.match(/https?:\/\/[^"'\s<>\\]+\.mp4[^"'\s<>\\]*/i);
-        if (mp4) return cleanUrl(mp4[0]);
+        var mp4Re = /https?:\/\/[^"'\s<>\\]+\.mp4[^"'\s<>\\]*/gi;
+        var mp4m;
+        while ((mp4m = mp4Re.exec(text)) !== null) {
+          var mp4url = cleanUrl(mp4m[0]);
+          var mp4path = mp4url.replace(/^https?:\/\/[^\/]+/i, "");
+          if (/\.(mp4|m3u8)(\?|#|$)/i.test(mp4path)) return mp4url;
+          if (mp4Re.lastIndex === mp4m.index) mp4Re.lastIndex++;
+        }
         var og = text.match(/property=["']og:video(?::url)?["'][^>]*content=["']([^"']+)["']/i);
         if (og) return abs(cleanUrl(og[1]), base);
         return "";
@@ -1311,6 +1317,29 @@ var __NXPACK = (() => {
           return null;
         });
       }
+      function resolveMp4upload(url, ctx) {
+        return httpGet(url, { Referer: refOf(url, ctx) }, 15e3).then(function(r) {
+          if (!r || !r.ok || !r.text) return null;
+          var html = r.text;
+          var media = "";
+          var vm = html.match(/<video[^>]*\ssrc=["']([^"']+)["']/i);
+          if (vm) media = abs(cleanUrl(vm[1]), url);
+          if (!media || !/\.(mp4|m3u8)(\?|#|$)/i.test(media.split("?")[0])) {
+            media = "";
+            var re = /https?:\/\/[^"'\s<>\\]+/gi;
+            var um;
+            while (!media && (um = re.exec(html)) !== null) {
+              var cand = cleanUrl(um[0]);
+              var path = cand.replace(/^https?:\/\/[^\/]+/i, "");
+              if (/\.(mp4|m3u8)(\?|#|$)/i.test(path)) media = cand;
+            }
+          }
+          if (!media) return null;
+          return { url: media, quality: inferQuality(media), headers: { Referer: url, "User-Agent": UA } };
+        }).catch(function() {
+          return null;
+        });
+      }
       function resolveYourupload(url, ctx) {
         return httpGet(url, { Referer: refOf(url, ctx) }, 15e3).then(function(r) {
           if (!r || !r.ok || !r.text) return null;
@@ -1372,12 +1401,13 @@ var __NXPACK = (() => {
         { hosts: ["voe.sx", "voe.to", "loritrainingstate.com", "cloudwindow-route", "voe."], fn: resolveVoe, name: "VOE" },
         { hosts: ["goodstream.one", "goodstream"], fn: resolveGoodstream, name: "GoodStream" },
         { hosts: ["vimeos.net", "vimeos.zip"], fn: resolveVimeos, name: "Vimeos" },
-        { hosts: ["hlswish.com", "streamwish.com", "streamwish.to", "strwish.com", "vibuxer.com", "premilkyway.com", "embedwish.com", "wishembed.online", "filelions.com", "hglink.to", "swdyu.com", "awish.pro", "sfastwish.com", "playerwish.com"], fn: resolveStreamwish, name: "StreamWish" },
+        { hosts: ["hlswish.com", "streamwish.com", "streamwish.to", "strwish.com", "vibuxer.com", "premilkyway.com", "embedwish.com", "wishembed.online", "filelions.com", "hglink.to", "swdyu.com", "awish.pro", "sfastwish.com", "playerwish.com", "hgcloud.to"], fn: resolveStreamwish, name: "StreamWish" },
         { hosts: ["vidhide.com", "vidhide.pro", "vidhidepro.com", "vidhideplus.com", "vidhidepre.com", "finoofy.com", "minochinos.com", "dintezuvio.com", "dramiyos.com", "callistanise.com", "smoothpre.com"], fn: resolveVidhide, name: "VidHide" },
-        { hosts: ["filemoon.sx", "filemoon.to", "filemoon.com", "filemoon.link", "moonembed.pro", "bysedikamoum.com"], fn: resolveFilemoon, name: "Filemoon" },
-        { hosts: ["dood.to", "dood.ws", "dood.yt", "dood.la", "dooood.com", "doodstream.com", "doo.lat", "dood.pm", "playmogo.com", "ds2play.com", "dsvplay.com", "d000d.com"], fn: resolveDood, name: "DoodStream" },
+        { hosts: ["filemoon.sx", "filemoon.to", "filemoon.com", "filemoon.link", "moonembed.pro", "bysedikamoum.com", "bysekoze.com"], fn: resolveFilemoon, name: "Filemoon" },
+        { hosts: ["dood.to", "dood.ws", "dood.yt", "dood.la", "dooood.com", "doodstream.com", "doo.lat", "dood.pm", "playmogo.com", "ds2play.com", "dsvplay.com", "d000d.com", "d-s.io"], fn: resolveDood, name: "DoodStream" },
         { hosts: ["streamtape.com", "streamtape.to", "streamtape.net", "streamtape.xyz", "stape.fun", "shodh"], fn: resolveStreamtape, name: "StreamTape" },
-        { hosts: ["mixdrop.co", "mixdrop.to", "mixdrop.bz", "mixdroop.bz", "mixdrop.si", "mixdrop.ch", "m1xdrop.net", "mixdrop.ag"], fn: resolveMixdrop, name: "MixDrop" },
+        { hosts: ["mixdrop.co", "mixdrop.to", "mixdrop.bz", "mixdroop.bz", "mixdrop.si", "mixdrop.ch", "m1xdrop.net", "mixdrop.ag", "mixdrop.top"], fn: resolveMixdrop, name: "MixDrop" },
+        { hosts: ["mp4upload.com"], fn: resolveMp4upload, name: "Mp4upload" },
         { hosts: ["ok.ru", "odnoklassniki.ru"], fn: resolveOkru, name: "OkRu" },
         { hosts: ["uqload.com", "uqload.to", "uqload.co", "uqload.sbs", "uqload.cx"], fn: resolvePacked, name: "Uqload" },
         { hosts: ["lulustream.com", "luluvdo.com", "lulu.sh", "luluvid.com"], fn: resolvePacked, name: "LuluStream" },
