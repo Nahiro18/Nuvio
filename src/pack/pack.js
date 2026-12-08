@@ -208,7 +208,26 @@ function unpackAll(html) {
   return out;
 }
 
-/** GET con timeout (Hermes: sin AbortController) */
+/**
+ * Timeout robusto entre runtimes: Hermes sí expone setTimeout, pero el
+ * QuickJS de Nuvio (plugins) NO — usarlo ahí lanzaba TypeError y cualquier
+ * resolver que pidiera con timeout (la mayoría) moría en silencio.
+ * Si no hay setTimeout, la petición manda sin timeout propio: el timeout
+ * nativo de OkHttp (30-60s) acota la espera igualmente.
+ */
+function withTimeout(p, timeout) {
+  if (!timeout || typeof setTimeout !== "function") return p;
+  return Promise.race([
+    p,
+    new Promise(function (resolve) {
+      setTimeout(function () {
+        resolve(null);
+      }, timeout);
+    })
+  ]);
+}
+
+/** GET con timeout (sin AbortController; ver withTimeout) */
 function httpGet(url, headers, timeout) {
   var opts = {
     headers: Object.assign({ "User-Agent": UA, "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" }, headers || {}),
@@ -220,14 +239,11 @@ function httpGet(url, headers, timeout) {
     });
   });
   if (!timeout) return p;
-  return Promise.race([
-    p,
-    new Promise(function (resolve) {
-      setTimeout(function () {
-        resolve(null);
-      }, timeout);
-    })
-  ]);
+  try {
+    return withTimeout(p, timeout);
+  } catch (e) {
+    return p;
+  }
 }
 
 /**
@@ -262,14 +278,11 @@ function httpPost(url, fields, headers, timeout) {
     });
   });
   if (!timeout) return p;
-  return Promise.race([
-    p,
-    new Promise(function (resolve) {
-      setTimeout(function () {
-        resolve(null);
-      }, timeout);
-    })
-  ]);
+  try {
+    return withTimeout(p, timeout);
+  } catch (e) {
+    return p;
+  }
 }
 
 /** Extrae los campos hidden de un <form> y devuelve {action, fields} */
@@ -792,14 +805,18 @@ function resolveMp4upload(url, ctx) {
 }
 
 /** Dotanborito VIP (HentaiLA) — /play/<hash32> se sirve directo como
- *  /m3u8/<hash> (playlist HLS VOD); se verifica que empiece por #EXTM3U */
+ *  /m3u8/<hash> (playlist HLS VOD); se verifica que empiece por #EXTM3U.
+ *  Es una playlist de medios (sin variantes): la calidad se lee del
+ *  EXT-X-STREAM-INF si lo hubiera, p. ej. RESOLUTION=1280x720. */
 function resolveDotanborito(url, ctx) {
   var m = String(url || "").match(/\/play\/([A-Za-z0-9_-]+)/);
   if (!m) return Promise.resolve(null);
   var media = "https://cdn.dotanborito.net/m3u8/" + m[1];
   return httpGet(media, { Referer: refOf(url, ctx) }, 15000).then(function (r) {
     if (!r || !r.ok || !r.text || r.text.indexOf("#EXTM3U") !== 0) return null;
-    return { url: media, quality: "Unknown", headers: { Referer: refOf(url, ctx), "User-Agent": UA } };
+    var resM = r.text.match(/RESOLUTION=(\d+)x(\d+)/i);
+    var quality = resM ? resM[2] + "p" : "Unknown";
+    return { url: media, quality: quality, headers: { Referer: refOf(url, ctx), "User-Agent": UA } };
   }).catch(function () {
     return null;
   });
@@ -995,33 +1012,102 @@ function resolveGeneric(url, depth, ctx) {
   });
 }
 
-/** Punto de entrada único */
+/** Validación ligera antes de entregar un stream: confirma que la URL
+ *  responde 2xx-3xx (sin descargar el cuerpo). Los body de error (500 de
+ *  vidcache/YourUpload, etc.) se descartan aquí en vez de llegar al
+ *  reproductor y quedarse "cargando". Solo URLs que parecen media
+ *  (.m3u8/.mp4/.mkv/.webm) o cuyo host ya es de streaming conocido. */
+var STREAM_HOST_HINTS = [
+  "cloudwindow-route", "vidhide", "streamwish", "hlswish", "filemoon",
+  "dood", "mixdrop", "uqload", "lulustream", "vidmoly", "vidguard",
+  "yourupload", "mp4upload", "fastream", "goodstream", "vimeos",
+  "dotanborito", "ryderjet", "tapecontent", "streamtape", "ok.ru",
+  "andromedans", "vf-mirror", "c1.jkplayers", "vidcache"
+];
+function looksLikeMedia(u) {
+  var s = String(u || "").toLowerCase();
+  if (/\.(m3u8|mp4|mkv|webm)(?:[?#]|$)/.test(s)) return true;
+  for (var i = 0; i < STREAM_HOST_HINTS.length; i++) {
+    if (s.indexOf(STREAM_HOST_HINTS[i]) >= 0) return true;
+  }
+  return false;
+}
+function validateStream(res, ref) {
+  if (!res || !res.url) return Promise.resolve(null);
+  if (!looksLikeMedia(res.url)) return Promise.resolve(res);
+  var hdrs = {};
+  if (res.headers && res.headers.Referer) hdrs.Referer = res.headers.Referer;
+  else if (ref) hdrs.Referer = ref;
+  if (res.headers && res.headers["User-Agent"]) hdrs["User-Agent"] = res.headers["User-Agent"];
+  return fetch(res.url, { method: "HEAD", headers: hdrs, redirect: "follow" })
+    .then(function (hr) {
+      var st = hr && hr.status;
+      if (st === 405 || st === 501) {
+        // HEAD no soportado: no descartar por eso
+        return res;
+      }
+      if (st >= 200 && st < 400) return res;
+      return null;
+    })
+    .catch(function () {
+      // Sin respuesta a HEAD no se puede asegurar: se entrega igual
+      // (algunos CDN cortan HEAD pero sirven GET).
+      return res;
+    });
+}
+
+/** Punto de entrada único (con validación previa a la entrega) */
 function resolveAny(url, depth, ctx) {
   if (!url || !/^https?:/i.test(url)) return Promise.resolve(null);
+  var ref = ctx && ctx.referer ? ctx.referer : null;
   var entry = matchResolver(url);
   if (entry && entry.skip) return Promise.resolve(null);
   if (entry && entry.fn) {
     return entry.fn(url, ctx).then(function (res) {
-      if (res && res.url) return res;
-      return resolveGeneric(url, depth || 0, ctx);
+      if (res && res.url) return validateStream(res, ref);
+      return resolveGeneric(url, depth || 0, ctx).then(function (g) {
+        return g && g.url ? validateStream(g, ref) : g;
+      });
     }).catch(function () {
-      return resolveGeneric(url, depth || 0, ctx);
+      return resolveGeneric(url, depth || 0, ctx).then(function (g) {
+        return g && g.url ? validateStream(g, ref) : g;
+      });
     });
   }
-  return resolveGeneric(url, depth || 0, ctx);
+  return resolveGeneric(url, depth || 0, ctx).then(function (g) {
+    return g && g.url ? validateStream(g, ref) : g;
+  });
 }
 
-/** Elimina streams duplicados (misma URL base) conservando el primero */
+/** Elimina streams duplicados y ordena: primero los que sí reproducen
+ *  probable (calidad conocida / HLS), luego Unknown. Así el que sirve
+ *  (p. ej. el VOE 720p) queda arriba y los "Unknown" que fallan abajo. */
 function dedupe(list) {
   var seen = {};
   var out = [];
   (list || []).forEach(function (item) {
     if (!item || !item.url) return;
-    var key = String(item.url).split("?")[0];
+    // Descartar URLs basura del resolver genérico (iframe de anuncio, etc.)
+    var u = String(item.url);
+    if (u.indexOf("[object") >= 0 || u === "undefined" || u === "null") return;
+    var key = u.split("?")[0];
     if (seen[key]) return;
     seen[key] = 1;
     out.push(item);
   });
+  function score(it) {
+    var q = String(it.quality || "");
+    var t = String(it.title || "");
+    var s = 0;
+    if (q && q !== "Unknown") s += 40;
+    if (/1080p|4K/i.test(q + " " + t)) s += 20;
+    else if (/720p/i.test(q + " " + t)) s += 15;
+    else if (/480p/i.test(q + " " + t)) s += 8;
+    if (/\.m3u8(?:[?#]|$)/i.test(it.url)) s += 10;
+    if (/\.(mp4|mkv|webm)(?:[?#]|$)/i.test(it.url)) s += 5;
+    return -s;
+  }
+  out.sort(function (a, b) { return score(a) - score(b); });
   return out;
 }
 
@@ -1059,5 +1145,6 @@ module.exports = {
   unpackAll: unpackAll,
   hostOf: hostOf,
   abs: abs,
+  validateStream: validateStream,
   resolvers: RESOLVERS
 };

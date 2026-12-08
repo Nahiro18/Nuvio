@@ -24,6 +24,8 @@ Addon de providers de contenido en español para **Nuvio Media Hub**. Proporcion
 | **`hentaijk`** | ✅ | ✅ | hentaijk.com |
 | **`hentaila`** | ✅ | ✅ | hentaila.com |
 
+> **Cambios 2.5.1** — Fix QuickJS: el pack usaba `setTimeout` para los timeouts, y el runtime de plugins de Nuvio (QuickJS) **no lo expone**, así que los resolvers morían en silencio (en móvil se veía como "sin streams"; en otros casos quedaba solo el mirror roto). `withTimeout` ahora degrada sin timeout propio si no hay `setTimeout` (manda el timeout nativo de OkHttp). Además el pack **valida cada stream con un HEAD** antes de entregarlo (descarta los que dan 500/404, p. ej. YourUpload/vidcache) y **ordena** los resultados con los de calidad conocida primero, para que el que sí reproduce (VOE 720p) quede arriba.
+>
 > **Cambios 2.5.0** — Añadido **HentaiLA** (`src/providers/hentaila.js`, activo por defecto): buscador `/catalogo?search=`, fichas `/media/<slug>`, episodios `/media/<slug>/<n>` y objeto `embeds:{SUB:[...]}`. El pack suma el resolver **VIP/dotaborito** (`cdn.dotanborito.net/play/<hash>` → `/m3u8/<hash>` verificado) y el host `ryderjet.com` (VidHide) ya resuelve vía genérico.
 >
 > **Cambios 2.4.0** — Añadidos **JkAnime** y **HentaiJk** (comparten lógica en `src/providers/jkcommon.js`: buscador `/buscar`, `var servers` con URLs en base64, películas en `/pelicula/` y temporadas por slug). El pack suma hosts de estos sitios (`hgcloud.to`, `bysekoze.com`, `mixdrop.top`, `d-s.io`) y un resolver específico para **Mp4upload** (su embed trae el `<video src>` directo; el genérico confundía la extensión de la ruta con el `.mp4` del dominio). Verificado end-to-end en ambos sitios (VOE/Mp4upload; algunos mirrors como hgcloud/bysekoze/playmogo no resuelven desde Node).

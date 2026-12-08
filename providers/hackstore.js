@@ -855,6 +855,17 @@ var __NXPACK = (() => {
         }
         return out;
       }
+      function withTimeout(p, timeout) {
+        if (!timeout || typeof setTimeout !== "function") return p;
+        return Promise.race([
+          p,
+          new Promise(function(resolve) {
+            setTimeout(function() {
+              resolve(null);
+            }, timeout);
+          })
+        ]);
+      }
       function httpGet(url, headers, timeout) {
         var opts = {
           headers: Object.assign({ "User-Agent": UA, "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" }, headers || {}),
@@ -866,14 +877,11 @@ var __NXPACK = (() => {
           });
         });
         if (!timeout) return p;
-        return Promise.race([
-          p,
-          new Promise(function(resolve) {
-            setTimeout(function() {
-              resolve(null);
-            }, timeout);
-          })
-        ]);
+        try {
+          return withTimeout(p, timeout);
+        } catch (e) {
+          return p;
+        }
       }
       function httpPost(url, fields, headers, timeout) {
         var body = "";
@@ -903,14 +911,11 @@ var __NXPACK = (() => {
           });
         });
         if (!timeout) return p;
-        return Promise.race([
-          p,
-          new Promise(function(resolve) {
-            setTimeout(function() {
-              resolve(null);
-            }, timeout);
-          })
-        ]);
+        try {
+          return withTimeout(p, timeout);
+        } catch (e) {
+          return p;
+        }
       }
       function parseForm(html, id) {
         var form = id ? (html.match(new RegExp(`<form[^>]*id=["']` + escapeRe(id) + `["'][^>]*>[\\s\\S]*?</form>`, "i")) || [])[0] : (html.match(/<form[\s\S]*?<\/form>/i) || [])[0];
@@ -1346,7 +1351,9 @@ var __NXPACK = (() => {
         var media = "https://cdn.dotanborito.net/m3u8/" + m[1];
         return httpGet(media, { Referer: refOf(url, ctx) }, 15e3).then(function(r) {
           if (!r || !r.ok || !r.text || r.text.indexOf("#EXTM3U") !== 0) return null;
-          return { url: media, quality: "Unknown", headers: { Referer: refOf(url, ctx), "User-Agent": UA } };
+          var resM = r.text.match(/RESOLUTION=(\d+)x(\d+)/i);
+          var quality = resM ? resM[2] + "p" : "Unknown";
+          return { url: media, quality, headers: { Referer: refOf(url, ctx), "User-Agent": UA } };
         }).catch(function() {
           return null;
         });
@@ -1515,29 +1522,106 @@ var __NXPACK = (() => {
           return null;
         });
       }
+      var STREAM_HOST_HINTS = [
+        "cloudwindow-route",
+        "vidhide",
+        "streamwish",
+        "hlswish",
+        "filemoon",
+        "dood",
+        "mixdrop",
+        "uqload",
+        "lulustream",
+        "vidmoly",
+        "vidguard",
+        "yourupload",
+        "mp4upload",
+        "fastream",
+        "goodstream",
+        "vimeos",
+        "dotanborito",
+        "ryderjet",
+        "tapecontent",
+        "streamtape",
+        "ok.ru",
+        "andromedans",
+        "vf-mirror",
+        "c1.jkplayers",
+        "vidcache"
+      ];
+      function looksLikeMedia(u) {
+        var s = String(u || "").toLowerCase();
+        if (/\.(m3u8|mp4|mkv|webm)(?:[?#]|$)/.test(s)) return true;
+        for (var i = 0; i < STREAM_HOST_HINTS.length; i++) {
+          if (s.indexOf(STREAM_HOST_HINTS[i]) >= 0) return true;
+        }
+        return false;
+      }
+      function validateStream(res, ref) {
+        if (!res || !res.url) return Promise.resolve(null);
+        if (!looksLikeMedia(res.url)) return Promise.resolve(res);
+        var hdrs = {};
+        if (res.headers && res.headers.Referer) hdrs.Referer = res.headers.Referer;
+        else if (ref) hdrs.Referer = ref;
+        if (res.headers && res.headers["User-Agent"]) hdrs["User-Agent"] = res.headers["User-Agent"];
+        return fetch(res.url, { method: "HEAD", headers: hdrs, redirect: "follow" }).then(function(hr) {
+          var st = hr && hr.status;
+          if (st === 405 || st === 501) {
+            return res;
+          }
+          if (st >= 200 && st < 400) return res;
+          return null;
+        }).catch(function() {
+          return res;
+        });
+      }
       function resolveAny(url, depth, ctx) {
         if (!url || !/^https?:/i.test(url)) return Promise.resolve(null);
+        var ref = ctx && ctx.referer ? ctx.referer : null;
         var entry = matchResolver(url);
         if (entry && entry.skip) return Promise.resolve(null);
         if (entry && entry.fn) {
           return entry.fn(url, ctx).then(function(res) {
-            if (res && res.url) return res;
-            return resolveGeneric(url, depth || 0, ctx);
+            if (res && res.url) return validateStream(res, ref);
+            return resolveGeneric(url, depth || 0, ctx).then(function(g) {
+              return g && g.url ? validateStream(g, ref) : g;
+            });
           }).catch(function() {
-            return resolveGeneric(url, depth || 0, ctx);
+            return resolveGeneric(url, depth || 0, ctx).then(function(g) {
+              return g && g.url ? validateStream(g, ref) : g;
+            });
           });
         }
-        return resolveGeneric(url, depth || 0, ctx);
+        return resolveGeneric(url, depth || 0, ctx).then(function(g) {
+          return g && g.url ? validateStream(g, ref) : g;
+        });
       }
       function dedupe(list) {
         var seen = {};
         var out = [];
         (list || []).forEach(function(item) {
           if (!item || !item.url) return;
-          var key = String(item.url).split("?")[0];
+          var u = String(item.url);
+          if (u.indexOf("[object") >= 0 || u === "undefined" || u === "null") return;
+          var key = u.split("?")[0];
           if (seen[key]) return;
           seen[key] = 1;
           out.push(item);
+        });
+        function score(it) {
+          var q = String(it.quality || "");
+          var t = String(it.title || "");
+          var s = 0;
+          if (q && q !== "Unknown") s += 40;
+          if (/1080p|4K/i.test(q + " " + t)) s += 20;
+          else if (/720p/i.test(q + " " + t)) s += 15;
+          else if (/480p/i.test(q + " " + t)) s += 8;
+          if (/\.m3u8(?:[?#]|$)/i.test(it.url)) s += 10;
+          if (/\.(mp4|mkv|webm)(?:[?#]|$)/i.test(it.url)) s += 5;
+          return -s;
+        }
+        out.sort(function(a, b) {
+          return score(a) - score(b);
         });
         return out;
       }
@@ -1573,6 +1657,7 @@ var __NXPACK = (() => {
         unpackAll,
         hostOf,
         abs,
+        validateStream,
         resolvers: RESOLVERS
       };
     }
