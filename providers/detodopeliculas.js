@@ -896,6 +896,55 @@ var __NXPACK = (() => {
           })
         ]);
       }
+      function httpPost(url, fields, headers, timeout) {
+        var body = "";
+        for (var k in fields) {
+          if (!Object.prototype.hasOwnProperty.call(fields, k)) continue;
+          if (body) body += "&";
+          body += encodeURIComponent(k) + "=" + encodeURIComponent(fields[k]);
+        }
+        var opts = {
+          method: "POST",
+          headers: Object.assign({
+            "User-Agent": UA,
+            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+            "Accept-Language": "es-MX,es;q=0.9,en;q=0.8",
+            "Content-Type": "application/x-www-form-urlencoded",
+            "Sec-Fetch-Site": "same-origin",
+            "Sec-Fetch-Mode": "navigate",
+            "Sec-Fetch-Dest": "document",
+            "Upgrade-Insecure-Requests": "1"
+          }, headers || {}),
+          body,
+          redirect: "follow"
+        };
+        var p = fetch(url, opts).then(function(res) {
+          return res.text().then(function(text) {
+            return { status: res.status, ok: res.ok, url: res.url || url, text };
+          });
+        });
+        if (!timeout) return p;
+        return Promise.race([
+          p,
+          new Promise(function(resolve) {
+            setTimeout(function() {
+              resolve(null);
+            }, timeout);
+          })
+        ]);
+      }
+      function parseForm(html, id) {
+        var form = id ? (html.match(new RegExp(`<form[^>]*id=["']` + escapeRe(id) + `["'][^>]*>[\\s\\S]*?</form>`, "i")) || [])[0] : (html.match(/<form[\s\S]*?<\/form>/i) || [])[0];
+        if (!form) return null;
+        var action = (form.match(/action=["']([^"']+)["']/i) || [])[1] || "";
+        var fields = {};
+        var re = /<input[^>]*name=["']([^"']+)["'][^>]*value=["']([^"']*)["']/gi;
+        var m;
+        while ((m = re.exec(form)) !== null) {
+          fields[m[1]] = m[2].replace(/&amp;/g, "&");
+        }
+        return { action, fields };
+      }
       var DEMO_HOSTS = ["test-videos.co.uk", "bigbuckbunny", "sample-videos", "placehold", "w3schools"];
       function isDemoUrl(url) {
         var u = String(url || "").toLowerCase();
@@ -1094,13 +1143,36 @@ var __NXPACK = (() => {
         });
       }
       function resolveVimeos(url, ctx) {
-        return httpGet(url, { Referer: "https://vimeos.net/" }, 15e3).then(function(r) {
-          if (!r || !r.ok || !r.text) return null;
-          var html = r.text;
+        var origin = (url.match(/^(https?:\/\/[^\/]+)/) || [])[1] || "https://vimeos.net";
+        var referer = refOf(url, ctx);
+        var vHeaders = { Referer: referer, "Accept-Language": "es-MX,es;q=0.9,en;q=0.8" };
+        var finish = function(html, target) {
           var unpacked = unpackAll(html);
-          var media = findMedia(unpacked, url) || findMedia(html, url);
+          var media = findMedia(unpacked, target) || findMedia(html, target);
           if (!media) return null;
-          return { url: media, quality: inferQuality(media), headers: { Referer: "https://vimeos.net/", "User-Agent": UA } };
+          var cred = (html.match(/"credential"\s*:\s*"([a-f0-9]{32,64})"/i) || [])[1] || "";
+          var vHeaders2 = { Referer: origin + "/", "User-Agent": UA };
+          if (cred) vHeaders2["X-XVS-Playback"] = cred;
+          return { url: media, quality: inferQuality(media), headers: vHeaders2 };
+        };
+        return httpGet(url, vHeaders, 15e3).then(function(r) {
+          if (!r || !r.text) return null;
+          var html = r.text;
+          if (!/pg_challenge/i.test(html)) return finish(html, url);
+          var form = parseForm(html, "playback");
+          if (!form || !form.fields || !form.fields.pg_challenge) return finish(html, url);
+          var action = abs(form.action || url, url);
+          var postHeaders = {
+            Referer: url,
+            Origin: origin,
+            "Sec-Fetch-Site": "same-origin",
+            "Sec-Fetch-Mode": "navigate",
+            "Sec-Fetch-Dest": "document"
+          };
+          return httpPost(action, form.fields, postHeaders, 15e3).then(function(pr) {
+            if (!pr || !pr.text) return null;
+            return finish(pr.text, action);
+          });
         }).catch(function() {
           return null;
         });
@@ -1324,7 +1396,7 @@ var __NXPACK = (() => {
         { hosts: ["hlswish.com", "streamwish.com", "streamwish.to", "strwish.com", "vibuxer.com", "premilkyway.com", "embedwish.com", "wishembed.online", "filelions.com", "hglink.to", "swdyu.com", "awish.pro", "sfastwish.com", "playerwish.com"], fn: resolveStreamwish, name: "StreamWish" },
         { hosts: ["vidhide.com", "vidhide.pro", "vidhidepro.com", "vidhideplus.com", "vidhidepre.com", "finoofy.com", "minochinos.com", "dintezuvio.com", "dramiyos.com", "callistanise.com", "smoothpre.com"], fn: resolveVidhide, name: "VidHide" },
         { hosts: ["filemoon.sx", "filemoon.to", "filemoon.com", "filemoon.link", "moonembed.pro", "bysedikamoum.com"], fn: resolveFilemoon, name: "Filemoon" },
-        { hosts: ["dood.to", "dood.ws", "dood.yt", "dood.la", "dooood.com", "doodstream.com", "playmogo.com", "ds2play.com", "dsvplay.com", "d000d.com"], fn: resolveDood, name: "DoodStream" },
+        { hosts: ["dood.to", "dood.ws", "dood.yt", "dood.la", "dooood.com", "doodstream.com", "doo.lat", "dood.pm", "playmogo.com", "ds2play.com", "dsvplay.com", "d000d.com"], fn: resolveDood, name: "DoodStream" },
         { hosts: ["streamtape.com", "streamtape.to", "streamtape.net", "streamtape.xyz", "stape.fun", "shodh"], fn: resolveStreamtape, name: "StreamTape" },
         { hosts: ["mixdrop.co", "mixdrop.to", "mixdrop.bz", "mixdroop.bz", "mixdrop.si", "mixdrop.ch", "m1xdrop.net", "mixdrop.ag"], fn: resolveMixdrop, name: "MixDrop" },
         { hosts: ["ok.ru", "odnoklassniki.ru"], fn: resolveOkru, name: "OkRu" },
@@ -1366,6 +1438,27 @@ var __NXPACK = (() => {
         return httpGet(url, { Referer: refOf(url, ctx) }, 15e3).then(function(r) {
           if (!r || !r.ok || !r.text) return null;
           var html = r.text;
+          if (/pg_challenge/i.test(html)) {
+            var gForm = parseForm(html, "playback") || parseForm(html);
+            if (gForm && gForm.fields && gForm.fields.pg_challenge) {
+              var gOrigin = (url.match(/^(https?:\/\/[^\/]+)/) || [])[1] || "";
+              return httpPost(abs(gForm.action || url, url), gForm.fields, {
+                Referer: url,
+                Origin: gOrigin,
+                "Sec-Fetch-Site": "same-origin",
+                "Sec-Fetch-Mode": "navigate",
+                "Sec-Fetch-Dest": "document"
+              }, 15e3).then(function(pr) {
+                if (!pr || !pr.text) return null;
+                var gm = findMedia(unpackAll(pr.text), url) || findMedia(pr.text, url);
+                if (!gm) return null;
+                var gh = { Referer: gOrigin + "/", "User-Agent": UA };
+                var gc = (pr.text.match(/"credential"\s*:\s*"([a-f0-9]{32,64})"/i) || [])[1] || "";
+                if (gc) gh["X-XVS-Playback"] = gc;
+                return { url: gm, quality: inferQuality(gm), headers: gh };
+              });
+            }
+          }
           if (depth < 2) {
             var iframe = firstIframe(html, url);
             if (iframe && hostOf(iframe) !== hostOf(url)) {

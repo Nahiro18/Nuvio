@@ -544,6 +544,7 @@ function getTmdbData(tmdbId, mediaType) {
     const data = yield fetchJson(url);
     return {
       title: mediaType === "movie" ? data.title : data.name,
+      originalTitle: mediaType === "movie" ? data.original_title : data.original_name,
       year: (_a = mediaType === "movie" ? data.release_date : data.first_air_date) == null ? void 0 : _a.slice(0, 4),
       seasons: data.number_of_seasons || 0
     };
@@ -611,18 +612,35 @@ function getStreams(tmdbId, mediaType, season, episode) {
       if (!tmdb) {
         return [];
       }
-      let slug, postId;
+      let postId;
       if (mediaType === "movie") {
-        slug = buildSlug(tmdb.title, tmdb.year);
-        console.log(`[Hackstore] Slug pel\xEDcula: ${slug}`);
-        postId = yield getMovieId(slug);
+        // Probar varias variantes de slug: con año, sin año, y título original
+        const base = buildSlug(tmdb.title);
+        const candidates = [base];
+        if (tmdb.year) candidates.push(`${base}-${tmdb.year}`);
+        if (tmdb.originalTitle && tmdb.originalTitle !== tmdb.title) {
+          const ob = buildSlug(tmdb.originalTitle);
+          candidates.push(ob, `${ob}-${tmdb.year}`);
+        }
+        console.log(`[Hackstore] Slugs película: ${candidates.join(", ")}`);
+        for (const s of candidates) {
+          postId = yield getMovieId(s);
+          if (postId) { console.log(`[Hackstore] ✓ Slug: ${s}`); break; }
+        }
       } else {
-        slug = `${buildSlug(tmdb.title)}-temporada-${season}-episodio-${episode}`;
-        console.log(`[Hackstore] Slug episodio: ${slug}`);
-        postId = yield getEpisodeId(slug);
+        const base = buildSlug(tmdb.title);
+        const candidates = [
+          `${base}-temporada-${season}-episodio-${episode}`,
+          `${base}-${tmdb.year}-temporada-${season}-episodio-${episode}`
+        ];
+        console.log(`[Hackstore] Slugs episodio: ${candidates.join(", ")}`);
+        for (const s of candidates) {
+          postId = yield getEpisodeId(s);
+          if (postId) break;
+        }
       }
       if (!postId) {
-        console.log("[Hackstore] No se encontr\xF3 ID");
+        console.log("[Hackstore] No se encontró ID");
         return [];
       }
       console.log(`[Hackstore] Post ID: ${postId}`);

@@ -21,6 +21,8 @@ Addon de providers de contenido en español para **Nuvio Media Hub**. Proporcion
 | **`allcalidad`** | ✅ | ✅ | allcalidad.cc |
 | **`cuevana3`** | ✅ | ✅ | wv3.cuevana3.eu |
 
+> **Cambios 2.3.0** — Reparación de streams. **Vimeos** ahora resuelve su desafío anti-bot (form `pg_challenge` + cabeceras `Sec-Fetch`) y envía el credential `X-XVS-Playback` que exige su HLS; esto devuelve la reproducción en **LaMovie, CineCalidad, HackStore y AllCalidad**. **Cuevana 3** corregido (el slug del buscador incluía `movies/<id>/`; la ficha solo necesita el último segmento). **HackStore** prueba varias variantes de slug (con/sin año, título original). Resolver genérico con soporte para el mismo patrón de desafío y nuevos alias (`doo.lat`, `dood.pm`). Verificado end-to-end: HLS 200 con 4 variantes de calidad y audio español.
+>
 > **Cambios 2.2.0** — Añadidos **AllCalidad** (API REST + reproductor VideoApp) y **Cuevana 3** (fichas `__NEXT_DATA__` con VOE/Dood/StreamWish/VidHide/Filemoon). El pack también conoce `vidhidepro.com`, `vidhideplus.com` y `playmogo.com`.
 >
 > **Cambios 2.1.0** — Se retiraron `peliserieshoy` (el dominio redirige a Google) y `zoowomaniacos` (su API `alternativo3/server.php` devuelve 500 en el dominio nuevo). En su lugar se añadieron **TioAnime** y **GnulaHD**.

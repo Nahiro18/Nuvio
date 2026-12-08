@@ -62,13 +62,20 @@ async function getJSON(url, headers) {
 }
 
 function nextData(html) {
-  const m = html.match(/<script id="__NEXT_DATA__" type="application\/json">([\s\S]*?)<\/script>/i);
+  const m = html.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/i);
   if (!m) return null;
   try {
     return JSON.parse(m[1]);
   } catch (e) {
     return null;
   }
+}
+
+/** El slug del search viene como "movies/899112/noche-sin-paz"; la ficha solo necesita el último segmento. */
+function cleanSlug(name) {
+  const s = String(name || "");
+  const parts = s.split("/").filter(Boolean);
+  return parts.length > 1 ? parts[parts.length - 1] : s;
 }
 
 async function getTmdbTitles(tmdbId, mediaType) {
@@ -131,14 +138,14 @@ async function pickItem(tmdbId, mediaType, titles) {
 }
 
 async function movieVideos(slug) {
-  const html = await httpGet(`${BASE}/ver-pelicula/${slug}`);
+  const html = await httpGet(`${BASE}/ver-pelicula/${cleanSlug(slug)}`);
   const data = nextData(html);
   const movie = data && data.props && data.props.pageProps && data.props.pageProps.thisMovie;
   return (movie && movie.videos) || null;
 }
 
 async function episodeVideos(slug, season, episode) {
-  const html = await httpGet(`${BASE}/ver-serie/${slug}`);
+  const html = await httpGet(`${BASE}/ver-serie/${cleanSlug(slug)}`);
   const data = nextData(html);
   const serie = data && data.props && data.props.pageProps && data.props.pageProps.thisSerie;
   if (!serie || !serie.seasons) return null;

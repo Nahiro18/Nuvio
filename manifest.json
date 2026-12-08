@@ -1,12 +1,12 @@
 {
   "name": "Latino Providers",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "scrapers": [
     {
       "id": "cinecalidad",
       "name": "CineCalidad",
       "description": "Películas en Latino desde CineCalidad. Detecta todos los servidores del reproductor (Vimeos, VOE, VideoApp, StreamWish, Filemoon...).",
-      "version": "2.2.0",
+      "version": "2.3.0",
       "author": "KennethJYS",
       "supportedTypes": [
         "movie"
@@ -21,7 +21,7 @@
       "id": "embed69",
       "name": "Embed69",
       "description": "Streams en Latino/Español/Subtitulado desde Embed69. Cualquier servidor del catálogo se resuelve con el pack universal.",
-      "version": "2.2.0",
+      "version": "2.3.0",
       "author": "KennethJYS",
       "supportedTypes": [
         "movie",
@@ -37,7 +37,7 @@
       "id": "xupalace",
       "name": "Xupalace",
       "description": "Streams en Latino desde Xupalace. Resuelve hosts conocidos y desconocidos (StreamWish, VOE, VidHide, Filemoon, DoodStream...).",
-      "version": "2.2.0",
+      "version": "2.3.0",
       "author": "KennethJYS",
       "supportedTypes": [
         "movie",
@@ -53,7 +53,7 @@
       "id": "seriesmetro",
       "name": "SeriesMetro",
       "description": "Streams en Latino desde SeriesMetro. Detecta cualquier iframe del reproductor, no solo Fastream.",
-      "version": "2.2.0",
+      "version": "2.3.0",
       "author": "KennethJYS",
       "supportedTypes": [
         "movie",
@@ -69,7 +69,7 @@
       "id": "seriesflix",
       "name": "Seriesflix",
       "description": "Series en Latino/Castellano desde Seriesflix. Resuelve Nupload y cualquier otro servidor detectado.",
-      "version": "2.2.0",
+      "version": "2.3.0",
       "author": "KennethJYS",
       "supportedTypes": [
         "tv"
@@ -84,7 +84,7 @@
       "id": "detodopeliculas",
       "name": "Detodopeliculas",
       "description": "Streams en Latino desde Detodopeliculas. Detecta todos los reproductores del catálogo.",
-      "version": "2.2.0",
+      "version": "2.3.0",
       "author": "KennethJYS",
       "supportedTypes": [
         "movie",
@@ -100,7 +100,7 @@
       "id": "lamovie",
       "name": "LaMovie",
       "description": "Streams en Latino desde LaMovie. Vimeos, VOE, VideoApp y servidores extra.",
-      "version": "2.2.0",
+      "version": "2.3.0",
       "author": "KennethJYS",
       "supportedTypes": [
         "movie",
@@ -116,7 +116,7 @@
       "id": "hackstore",
       "name": "HackStore",
       "description": "Streams en Latino desde HackStore. Vimeos, VOE, VideoApp y servidores extra.",
-      "version": "2.2.0",
+      "version": "2.3.0",
       "author": "KennethJYS",
       "supportedTypes": [
         "movie",
@@ -132,7 +132,7 @@
       "id": "tioanime",
       "name": "TioAnime",
       "description": "Anime en español desde TioAnime. Resuelve VOE, YourUpload, VidGuard, MixDrop, OkRu y más.",
-      "version": "2.2.0",
+      "version": "2.3.0",
       "author": "KennethJYS",
       "supportedTypes": [
         "movie",
@@ -148,7 +148,7 @@
       "id": "gnulahd",
       "name": "GnulaHD",
       "description": "Cine y series en HD desde GnulaHD. Latino, Castellano y Subtitulado (UFOLoad y servidores extra).",
-      "version": "2.2.0",
+      "version": "2.3.0",
       "author": "KennethJYS",
       "supportedTypes": [
         "movie",
@@ -164,7 +164,7 @@
       "id": "allcalidad",
       "name": "AllCalidad",
       "description": "Películas y series en español desde AllCalidad. Usa su API REST y resuelve el reproductor VideoApp con el pack universal.",
-      "version": "2.2.0",
+      "version": "2.3.0",
       "author": "KennethJYS",
       "supportedTypes": [
         "movie",
@@ -180,7 +180,7 @@
       "id": "cuevana3",
       "name": "Cuevana3",
       "description": "Películas y series en Latino desde Cuevana 3. Servidores VOE, DoodStream, StreamWish, VidHide, Filemoon y StreamTape.",
-      "version": "2.2.0",
+      "version": "2.3.0",
       "author": "KennethJYS",
       "supportedTypes": [
         "movie",
