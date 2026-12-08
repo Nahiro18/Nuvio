@@ -378,6 +378,16 @@ function findMediaRaw(text, base) {
   var m3u8 = text.match(/https?:\/\/[^"'\s<>\\]+\.m3u8[^"'\s<>\\]*/i);
   if (m3u8) return cleanUrl(m3u8[0]);
 
+  // MDCore.wurl / wurl:"//host/...mp4?..." (MixDrop tras desempaquetar el
+  // packer: la URL viene sin protocolo y findMediaRaw no la alcanzaba)
+  var wurlM = text.match(/\bwurl\s*[:=]\s*["']([^"']+)["']/i);
+  if (wurlM) {
+    var wu = cleanUrl(wurlM[1]);
+    if (wu.indexOf("//") === 0) wu = "https:" + wu;
+    if (/^https?:/i.test(wu)) return wu;
+    if (wu.charAt(0) === "/") return abs(wu, base);
+  }
+
   // mp4 genérico (evitando imágenes/previews; la extensión debe estar en la
   // ruta, no en el host: mp4upload.com contiene ".mp4" en el dominio)
   var mp4Re = /https?:\/\/[^"'\s<>\\]+\.mp4[^"'\s<>\\]*/gi;
@@ -704,10 +714,30 @@ function resolveDood(url, ctx) {
   });
 }
 
-/** StreamTape */
+/** StreamTape — si la URL /e/<id>/<archivo> da 404 (link caído o expirado),
+ *  reintenta con solo el id: a veces el embed vive sin el sufijo. */
 function resolveStreamtape(url, ctx) {
   return httpGet(url, { Referer: refOf(url, ctx) }, 15000).then(function (r) {
-    if (!r || !r.ok || !r.text) return null;
+    if (!r || !r.ok || !r.text) {
+      // Reintento sin el sufijo de archivo (/e/<id>/archivo.mp4 → /e/<id>)
+      var bare = String(url || "").match(/^(https?:\/\/[^\/]+\/e\/[A-Za-z0-9_-]+)\//);
+      var base = bare ? bare[1] : "";
+      if (base && base !== url) {
+        return httpGet(base, { Referer: refOf(url, ctx) }, 15000).then(function (r2) {
+          if (!r2 || !r2.ok || !r2.text) return null;
+          var robot2 = r2.text.match(/id=["']robotlink["'][^>]*>([^<]+)</i);
+          if (!robot2) return null;
+          var link2 = robot2[1].trim();
+          var token2 = r2.text.match(/id=["']robotlink["'][\s\S]{0,400}?\+\s*'([^']+)'/i);
+          if (token2) link2 += token2[1];
+          var full2 = link2.indexOf("//") === 0 ? "https:" + link2 : link2;
+          return full2.indexOf("http") === 0
+            ? { url: full2, quality: inferQuality(full2), headers: { Referer: refOf(url, ctx), "User-Agent": UA } }
+            : null;
+        }).catch(function () { return null; });
+      }
+      return null;
+    }
     var html = r.text;
     var robot = html.match(/id=["']robotlink["'][^>]*>([^<]+)</i);
     if (robot) {
@@ -727,16 +757,30 @@ function resolveStreamtape(url, ctx) {
   });
 }
 
-/** MixDrop */
+/** MixDrop — la URL real viene en MDCore.wurl dentro del bloque packer
+ *  (p. ej. MDCore.wurl="//a-delivery49.mxcontent.net/v2/<id>.mp4?s=...&e=..."),
+ *  así que hay que desempaquetar ANTES de buscarla. */
 function resolveMixdrop(url, ctx) {
   return httpGet(url, { Referer: refOf(url, ctx) }, 15000).then(function (r) {
     if (!r || !r.ok || !r.text) return null;
     var html = r.text;
-    var m = html.match(/(?:MDCore\.)?wurl\s*[:=]\s*["']([^"']+)["']/i);
-    var media = m ? abs(cleanUrl(m[1]), url) : findMedia(html, url);
+    var unpacked = unpackAll(html);
+    var m = unpacked.match(/\bwurl\s*[:=]\s*["']([^"']+)["']/i) ||
+      html.match(/(?:MDCore\.)?wurl\s*[:=]\s*["']([^"']+)["']/i);
+    var media = "";
+    if (m) {
+      media = cleanUrl(m[1]);
+      if (media.indexOf("//") === 0) media = "https:" + media;
+      else if (media.charAt(0) === "/") media = abs(media, url);
+      else if (!/^https?:/i.test(media)) media = abs(media, url);
+    }
+    if (!media) media = findMedia(unpacked, url) || findMedia(html, url);
     if (!media) return null;
-    if (media.indexOf("//") === 0) media = "https:" + media;
-    return { url: media, quality: inferQuality(media), headers: { Referer: refOf(url, ctx), "User-Agent": UA } };
+    // El CDN de MixDrop exige Referer = la MISMA página del embed (la URL /e/
+    // tal cual viene en la ficha, con su dominio rotativo mdbekjwqa.pw/
+    // mxdrop.click/...): con otro Referer responde 403 en HEAD/GET.
+    var embedPage = url;
+    return { url: media, quality: inferQuality(media), headers: { Referer: embedPage, "User-Agent": UA } };
   }).catch(function () {
     return null;
   });
@@ -924,7 +968,7 @@ var RESOLVERS = [
   { hosts: ["filemoon.sx", "filemoon.to", "filemoon.com", "filemoon.link", "moonembed.pro", "bysedikamoum.com", "bysekoze.com"], fn: resolveFilemoon, name: "Filemoon" },
   { hosts: ["dood.to", "dood.ws", "dood.yt", "dood.la", "dooood.com", "doodstream.com", "doo.lat", "dood.pm", "playmogo.com", "ds2play.com", "dsvplay.com", "d000d.com", "d-s.io"], fn: resolveDood, name: "DoodStream" },
   { hosts: ["streamtape.com", "streamtape.to", "streamtape.net", "streamtape.xyz", "stape.fun", "shodh"], fn: resolveStreamtape, name: "StreamTape" },
-  { hosts: ["mixdrop.co", "mixdrop.to", "mixdrop.bz", "mixdroop.bz", "mixdrop.si", "mixdrop.ch", "m1xdrop.net", "mixdrop.ag", "mixdrop.top"], fn: resolveMixdrop, name: "MixDrop" },
+  { hosts: ["mixdrop.co", "mixdrop.to", "mixdrop.bz", "mixdroop.bz", "mixdrop.si", "mixdrop.ch", "m1xdrop.net", "mixdrop.ag", "mixdrop.top", "mxdrop", "mdbekjwqa"], fn: resolveMixdrop, name: "MixDrop" },
   { hosts: ["mp4upload.com"], fn: resolveMp4upload, name: "Mp4upload" },
   { hosts: ["dotanborito.net"], fn: resolveDotanborito, name: "VIP" },
   { hosts: ["ok.ru", "odnoklassniki.ru"], fn: resolveOkru, name: "OkRu" },
