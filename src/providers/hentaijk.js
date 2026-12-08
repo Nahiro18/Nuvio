@@ -1,7 +1,6 @@
 /*
  * HentaiJk — https://hentaijk.com
- * Fuente adulta. En el manifest va desactivada por defecto
- * ("enabled": false): actívala manualmente si la quieres usar.
+ * Fuente adulta, activa en el manifest ("enabled": true).
  *
  * Flujo:
  *   TMDB -> títulos candidatos -> GET /buscar?q=... -> /<slug>/

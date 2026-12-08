@@ -211,7 +211,7 @@
     {
       "id": "hentaijk",
       "name": "HentaiJk",
-      "description": "Fuente adulta desde HentaiJk. Desactivada por defecto: actívala en el manifest si la quieres usar. Mismos servidores que JkAnime (VOE, Mp4upload...).",
+      "description": "Fuente adulta desde HentaiJk. Mismos servidores que JkAnime (VOE, Mp4upload...).",
       "version": "2.4.0",
       "author": "KennethJYS",
       "supportedTypes": [
@@ -219,7 +219,7 @@
         "tv"
       ],
       "filename": "providers/hentaijk.js",
-      "enabled": false,
+      "enabled": true,
       "contentLanguage": [
         "es"
       ]
