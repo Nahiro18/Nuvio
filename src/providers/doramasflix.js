@@ -160,19 +160,29 @@ async function getTmdbInfo(tmdbId, mediaType) {
 function parseCandidates(html) {
   const out = [];
   const seen = {};
-  const re = /href="\/doramas\/([a-z0-9-]+)"[^>]*>([\s\S]*?)<\/a>/gi;
+  // Doramas en /doramas/<slug> y películas en /peliculas/<slug>: ambas rutas
+  // aparecen en el buscador; la ficha de película no trae initialLinks
+  // (los pide por server action), pero el slug sí sirve para enlazarla.
+  const re = /href="\/(doramas|peliculas)\/([a-z0-9-]+)"[^>]*>([\s\S]*?)<\/a>/gi;
   let m;
   while ((m = re.exec(html)) !== null) {
-    const slug = m[1];
+    const slug = m[2];
     if (!slug || seen[slug]) continue;
-    const body = m[2] || "";
+    const body = m[3] || "";
+    const ariaM = body.match(/aria-label="Ver ([^"]+)"/i);
+    const altLabelM = (m[0] || "").match(/aria-label="Ver ([^"]+)"/i);
     const altM = body.match(/\balt="([^"]+)"/);
     const titleM = body.match(/<h3[^>]*>([\s\S]*?)<\/h3>/i) || body.match(/<h4[^>]*>([\s\S]*?)<\/h4>/i);
-    const card = html.slice(Math.max(0, m.index - 200), m.index + 1400);
-    const title = stripTags((altM && altM[1]) || (titleM && titleM[1]) || slug.replace(/-/g, " "));
-    const type = /película|pelicula|movie/i.test(card) ? "Pelicula" : "";
+    const cardTitleM = html.slice(Math.max(0, m.index - 200), m.index + 1400);
+    const pTitleM = cardTitleM.match(/<p class="line-clamp-2[^>]*>([\s\S]*?)<\/p>/);
+    const title = stripTags(
+      (titleM && titleM[1]) || (ariaM && ariaM[1]) || (altLabelM && altLabelM[1]) ||
+      (pTitleM && pTitleM[1]) || (altM && altM[1]) || slug.replace(/-/g, " ")
+    );
+    const type = m[1] === "peliculas" ? "Pelicula" :
+      /película|pelicula|movie/i.test(cardTitleM) ? "Pelicula" : "";
     seen[slug] = 1;
-    out.push({ slug, title, type });
+    out.push({ slug, title, type, section: m[1] });
   }
   return out;
 }
@@ -223,6 +233,88 @@ async function pickCandidates(info, mediaType) {
   }
   log(`Candidatos: ${candidates.slice(0, 3).map((c) => `${c.item.slug} (${c.score})`).join(", ")}`);
   return candidates.slice(0, 3).map((c) => c.item);
+}
+
+/* ------------------------------------------------------------------ */
+/* GraphQL interno (SeriesAPI): getMovieLinks / getEpisodeLinks        */
+/* La ficha de película no trae initialLinks en el HTML: los links se   */
+/* piden a https://user-api.fluxcedene.net/graphql con el _id interno  */
+/* de la película (sale en el RSC de /peliculas/<slug>). Para episodios */
+/* el initialLinks del RSC ya alcanza, pero la misma query sirve igual. */
+/* ------------------------------------------------------------------ */
+
+const GQL_URL = "https://user-api.fluxcedene.net/graphql";
+const GQL_APP = "com.asiaapp.doramasgo";
+
+async function gqlPost(query, variables) {
+  try {
+    const r = await fetch(GQL_URL, {
+      method: "POST",
+      headers: {
+        "User-Agent": UA,
+        "Content-Type": "application/json",
+        Accept: "application/json",
+        Origin: BASE,
+        Referer: BASE + "/"
+      },
+      body: JSON.stringify({ query, variables })
+    });
+    if (!r.ok) return null;
+    return await r.json();
+  } catch (e) {
+    return null;
+  }
+}
+
+const Q_MOVIE_LINKS = `query MovieLinksOnline($movie_id: ID!) { getMovieLinks(id: $movie_id, app: "${GQL_APP}") { links_online { server lang link _id is_recommended subtitles { language_code type label origin } } } }`;
+const Q_EPISODE_LINKS = `query EpisodeLinksOnline($episode_id: ID!) { getEpisodeLinks(id: $episode_id, app: "${GQL_APP}") { links_online { server lang link _id is_recommended subtitles { language_code type label origin } } } }`;
+
+/** _id interno (24 hex) de la ficha: viene como "_id":"<24hex>" pegado al
+ *  slug/nombre en el push RSC del detalle. */
+function parseInternalId(html, slug) {
+  if (!html || !slug) return "";
+  const decoded = String(html).replace(/\\"/g, '"');
+  const patterns = [
+    new RegExp(`"_id"\\s*:\\s*"([0-9a-f]{24})"[^}]{0,120}"slug"\\s*:\\s*"${slug}"`),
+    new RegExp(`"slug"\\s*:\\s*"${slug}"[^}]{0,120}"_id"\\s*:\\s*"([0-9a-f]{24})"`)
+  ];
+  for (const re of patterns) {
+    const m = decoded.match(re);
+    if (m) return m[1];
+  }
+  return "";
+}
+
+function linksOnlineToJobs(links, catalogs) {
+  const out = [];
+  const seenDirect = {};
+  for (const entry of links || []) {
+    if (!entry || !entry.link) continue;
+    const direct = directUrlFromShortener(entry.link);
+    const target = direct || entry.link;
+    if (!/^https?:/i.test(target) || seenDirect[target]) continue;
+    seenDirect[target] = 1;
+    const subLangs = (entry.subtitles || []).map((s) => s && s.language_code).filter(Boolean);
+    out.push({
+      url: target,
+      viaShortener: !direct,
+      server: (catalogs && catalogs.servers[entry.server]) || NX.serverName(target),
+      lang:
+        (catalogs && catalogs.langs[entry.lang]) ||
+        (subLangs.indexOf("es") >= 0 ? "Subtitulado" : entry.lang || "")
+    });
+  }
+  return out;
+}
+
+async function fetchMovieJobs(html, slug, pageUrl) {
+  const internalId = parseInternalId(html, slug);
+  if (!internalId) return null;
+  const data = await gqlPost(Q_MOVIE_LINKS, { movie_id: internalId });
+  const links = data && data.data && data.data.getMovieLinks && data.data.getMovieLinks.links_online;
+  if (!links || !links.length) return null;
+  const catalogs = parseCatalogs(html);
+  return linksOnlineToJobs(links, catalogs);
 }
 
 /* ------------------------------------------------------------------ */
@@ -321,33 +413,31 @@ async function getStreams(tmdbId, mediaType, season, episode) {
     let picked = null;
     for (const cand of candidates) {
       const urls = [];
+      const section = cand.section || (mediaType === "movie" ? "peliculas" : "doramas");
       if (mediaType === "movie") {
-        urls.push(`${BASE}/doramas/${cand.slug}`);
-        urls.push(episodeUrl(cand.slug, 1, 1));
+        urls.push(`${BASE}/${section}/${cand.slug}`);
+        urls.push(`${BASE}/capitulos/${cand.slug}-1x1`);
       } else {
         urls.push(episodeUrl(cand.slug, season, episode));
       }
       for (const url of urls) {
-        const html = await httpGet(url, { Referer: `${BASE}/doramas/${cand.slug}` });
+        const html = await httpGet(url, { Referer: `${BASE}/${section}/${cand.slug}` });
         if (!html) continue;
-        const raw = parseInitialLinks(html);
-        if (!raw.length) continue;
-        const catalogs = parseCatalogs(html);
-        const parsed = [];
-        const seenDirect = {};
-        for (const entry of raw) {
-          const direct = directUrlFromShortener(entry.link);
-          const target = direct || entry.link;
-          if (!/^https?:/i.test(target) || seenDirect[target]) continue;
-          seenDirect[target] = 1;
-          parsed.push({
-            url: target,
-            viaShortener: !direct,
-            server: catalogs.servers[entry.serverCode] || NX.serverName(target),
-            lang: catalogs.langs[entry.langCode] || entry.langCode || ""
-          });
+        let parsed = null;
+        if (mediaType === "movie") {
+          // La ficha de película no trae initialLinks: van por GraphQL.
+          parsed = await fetchMovieJobs(html, cand.slug, url);
         }
-        if (parsed.length) {
+        if (!parsed || !parsed.length) {
+          const raw = parseInitialLinks(html);
+          if (!raw.length) continue;
+          const catalogs = parseCatalogs(html);
+          parsed = linksOnlineToJobs(
+            raw.map((e) => ({ server: e.serverCode, lang: e.langCode, link: e.link })),
+            catalogs
+          );
+        }
+        if (parsed && parsed.length) {
           jobs = parsed;
           pageUrl = url;
           picked = cand;

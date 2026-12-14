@@ -29,6 +29,8 @@ Addon de providers de contenido en español para **Nuvio Media Hub**. Proporcion
 | **`pandrama`** | ✅ | ✅ | pandrama.at |
 | **`doramasmp4`** | ✅ | ✅ | doramasmp4.io |
 
+> **Cambios 2.7.4** — Fix películas en DoramasFlix/DoramasMP4: la búsqueda ahora incluye `/peliculas/<slug>` (antes solo `/doramas/`), y los links de película se piden a su GraphQL interno (`getMovieLinks` en `user-api.fluxcedene.net/graphql` con el `_id` del RSC), porque la ficha de película no trae `initialLinks` precargados como los episodios. Verificado: “Even If This Love Disappears…” 2022 (977871) y remake 2025 (1466115) → VOE/Streamwish; regresión Familiar Wife (80741) OK.
+>
 > **Cambios 2.7.3** — Nuevo provider **DoramasMP4** (activo por defecto): mismo backend que DoramasFlix (`/buscar` → `/doramas/<slug>` → `/capitulos/<slug>-<S>x<E>` con `initialLinks` JWT de embedshortener decodificados a la URL real). Verificado: Familiar Wife (80741) S1E1 → VOE 1080p + VidHide (y en otra pasada, Uqload 720p: los mirrors rotan).
 >
 > **Cambios 2.7.2** — Nuevo provider **Pandrama** (activo por defecto): WordPress con buscador `/?s=` → `/detalle/<slug>/` → `/capitulo/<slug>-capitulo-<n>/`; los reproductores vienen en botones `data-pd6-player` (VOE, Vidmoly, Vidara, OkRu, Abyssplayer) y se resuelven con el pack (Vidmoly/VOE verificados). Verificado: Fight for My Way (70813) S1E1 → Vidmoly 720p + VOE 720p. Familiar Wife no está en su catálogo.
