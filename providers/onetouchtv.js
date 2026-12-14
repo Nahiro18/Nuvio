@@ -208,7 +208,7 @@ var require_pack = __commonJS({
       }
       return out;
     }
-    function withTimeout(p, timeout) {
+    function withTimeout2(p, timeout) {
       if (!timeout || typeof setTimeout !== "function") return p;
       return Promise.race([
         p,
@@ -231,7 +231,7 @@ var require_pack = __commonJS({
       });
       if (!timeout) return p;
       try {
-        return withTimeout(p, timeout);
+        return withTimeout2(p, timeout);
       } catch (e) {
         return p;
       }
@@ -265,7 +265,7 @@ var require_pack = __commonJS({
       });
       if (!timeout) return p;
       try {
-        return withTimeout(p, timeout);
+        return withTimeout2(p, timeout);
       } catch (e) {
         return p;
       }
@@ -7953,8 +7953,10 @@ function getTmdbInfo(tmdbId, mediaType) {
       if (!t) return;
       const clean = String(t).trim();
       if (!clean) return;
-      if (/[\u3040-\u309F\u30A0-\u30FF\u4E00-\u9FFF]/.test(clean)) return;
+      if (/[\u3040-\u309F\u30A0-\u30FF\u4E00-\u9FFF\uAC00-\uD7AF\u1100-\u11FF\u0400-\u04FF\u0370-\u03FF\u0590-\u05FF\u0600-\u06FF\u0900-\u097F\u0E00-\u0E7F]/.test(clean)) return;
       if (!normalize(clean)) return;
+      const latin = clean.replace(/[^a-zA-Z0-9]/g, "").length;
+      if (latin < clean.length * 0.35) return;
       if (!titles.some((x) => normalize(x) === normalize(clean))) titles.push(clean);
     };
     for (const d of results) {
@@ -8010,19 +8012,22 @@ function searchSite(keyword) {
 function scoreCandidate(query, cand, mediaType, season, infoYear) {
   let score = similarity(query, cand.title);
   if (normalize(cand.title) === normalize(query)) score += 10;
+  const wanted = parseInt(season, 10) || 1;
+  let candSeason = null;
+  if (mediaType === "tv") {
+    const m = `${cand.rawTitle} ${cand.id}`.match(/(?:season|temporada|part|class)\s*(\d+)|(\d+)(?:st|nd|rd|th)\s+season|\s(\d+)\s*\(\d{4}\)/i);
+    candSeason = m ? parseInt(m[1] || m[2] || m[3], 10) : null;
+  }
   if (infoYear && cand.year) {
     const diff = Math.abs(parseInt(cand.year, 10) - parseInt(infoYear, 10));
     if (diff === 0) score += 10;
     else if (diff === 1) score += 3;
-    else score -= 18;
+    else if (!(mediaType === "tv" && wanted > 1 && candSeason === wanted)) score -= 18;
   }
   const isMovieCand = /movie/i.test(cand.type || "");
   if (mediaType === "movie") score += isMovieCand ? 10 : -12;
   else score += isMovieCand ? -14 : 6;
   if (mediaType === "tv") {
-    const m = `${cand.rawTitle} ${cand.id}`.match(/(?:season|temporada|part)\s*(\d+)|(\d+)(?:st|nd|rd|th)\s+season/i);
-    const candSeason = m ? parseInt(m[1] || m[2], 10) : null;
-    const wanted = parseInt(season, 10) || 1;
     if (candSeason != null) {
       if (wanted > 1 && candSeason === wanted) score += 12;
       else if (wanted === 1 && candSeason > 1) score -= 15;
@@ -8117,6 +8122,341 @@ function capServer(name) {
   const s = String(name || "").trim();
   return s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
 }
+function qualityFromDims(w, h) {
+  if (w >= 3840 || h >= 2160) return "4K";
+  if (w >= 1920 || h >= 1080) return "1080p";
+  if (w >= 1280 || h >= 720) return "720p";
+  if (w >= 854 || h >= 480) return "480p";
+  if (h > 0) return "360p";
+  return "Unknown";
+}
+function withTimeout(p, ms) {
+  if (typeof setTimeout !== "function") return p;
+  return Promise.race([
+    p,
+    new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), ms))
+  ]);
+}
+function fetchTextCap(url, headers, cap) {
+  return __async(this, null, function* () {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const r = yield fetch(url, { headers, redirect: "follow" });
+        if (!r.ok) continue;
+        const t = yield r.text();
+        if (t) return cap ? String(t).slice(0, cap) : String(t);
+      } catch (e) {
+      }
+    }
+    return "";
+  });
+}
+function makeBitReader(bytes) {
+  let pos = 0;
+  function bit() {
+    const idx = pos >> 3;
+    if (idx >= bytes.length) throw new Error("eof");
+    const v = bytes[idx] >> 7 - (pos & 7) & 1;
+    pos++;
+    return v;
+  }
+  function bits(n) {
+    let v = 0;
+    for (let i = 0; i < n; i++) v = v << 1 | bit();
+    return v;
+  }
+  function ue() {
+    let z = 0;
+    while (bit() === 0) {
+      z++;
+      if (z > 31) throw new Error("ue");
+    }
+    return (1 << z) - 1 + bits(z);
+  }
+  function se() {
+    const v = ue();
+    return v % 2 ? v + 1 >> 1 : -(v >> 1);
+  }
+  return { bit, bits, ue, se };
+}
+function rbspBytes(nal) {
+  const out = [];
+  for (let i = 0; i < nal.length; i++) {
+    if (i + 2 < nal.length && nal[i] === 0 && nal[i + 1] === 0 && nal[i + 2] === 3) {
+      out.push(0, 0);
+      i += 2;
+    } else {
+      out.push(nal[i]);
+    }
+  }
+  return Uint8Array.from(out);
+}
+function parseSpsDims(rbsp) {
+  try {
+    const br = makeBitReader(rbsp);
+    const profile = br.bits(8);
+    br.bits(8);
+    br.bits(8);
+    br.ue();
+    let chroma = 1;
+    let separate = false;
+    if ([100, 110, 122, 244, 44, 83, 86, 118, 128, 138, 139, 134, 135].indexOf(profile) >= 0) {
+      chroma = br.ue();
+      if (chroma === 3) separate = !!br.bit();
+      br.ue();
+      br.ue();
+      br.bit();
+      if (br.bit()) {
+        const n = chroma === 3 ? 12 : 8;
+        for (let i = 0; i < n; i++) {
+          if (br.bit()) {
+            const size = i < 6 ? 16 : 64;
+            let last = 8;
+            let next = 8;
+            for (let j = 0; j < size; j++) {
+              if (next !== 0) next = (last + br.se() + 256) % 256;
+              if (next !== 0) last = next;
+            }
+          }
+        }
+      }
+    }
+    br.ue();
+    const poc = br.ue();
+    if (poc === 0) br.ue();
+    else if (poc === 1) {
+      br.bit();
+      br.se();
+      br.se();
+      const cyc = br.ue();
+      for (let i = 0; i < cyc; i++) br.se();
+    }
+    br.ue();
+    br.bit();
+    const wMbs = br.ue();
+    const hMap = br.ue();
+    const frameOnly = br.bit();
+    if (!frameOnly) br.bit();
+    br.bit();
+    let cl = 0, cr = 0, ct = 0, cb = 0;
+    if (br.bit()) {
+      cl = br.ue();
+      cr = br.ue();
+      ct = br.ue();
+      cb = br.ue();
+    }
+    const mapUnits = frameOnly ? 1 : 2;
+    let width = (wMbs + 1) * 16;
+    let height = mapUnits * (hMap + 1) * 16;
+    let cux, cuy;
+    if (chroma === 0 || separate) {
+      cux = 1;
+      cuy = mapUnits;
+    } else if (chroma === 1) {
+      cux = 2;
+      cuy = 2 * mapUnits;
+    } else if (chroma === 2) {
+      cux = 2;
+      cuy = mapUnits;
+    } else {
+      cux = 1;
+      cuy = mapUnits;
+    }
+    if (!separate) {
+      width -= (cl + cr) * cux;
+      height -= (ct + cb) * cuy;
+    }
+    return width > 0 && height > 0 ? { w: width, h: height } : null;
+  } catch (e) {
+    return null;
+  }
+}
+function tsDims(bytes) {
+  let off = 0;
+  while (off < bytes.length && bytes[off] !== 71) off++;
+  function packetAt(i) {
+    if (i + 188 > bytes.length || bytes[i] !== 71) return null;
+    const pid = (bytes[i + 1] & 31) << 8 | bytes[i + 2];
+    const pusi = !!(bytes[i + 1] & 64);
+    const afc = bytes[i + 3] >> 4 & 3;
+    let start = i + 4;
+    if (afc === 2 || afc === 3) start += 1 + bytes[i + 4];
+    if (afc === 0 || afc === 2) return { pid, pusi, start: -1 };
+    return { pid, pusi, start };
+  }
+  let pmtPid = null;
+  for (let i = off; i + 188 <= bytes.length; i += 188) {
+    const p = packetAt(i);
+    if (!p || p.pid !== 0 || !p.pusi || p.start < 0) continue;
+    const sec = p.start + 1 + bytes[p.start];
+    if (sec + 12 > bytes.length || bytes[sec] !== 0) continue;
+    const slen = (bytes[sec + 1] & 15) << 8 | bytes[sec + 2];
+    const end = Math.min(sec + 3 + slen - 4, bytes.length);
+    for (let j = sec + 8; j + 3 < end; j += 4) {
+      const prog = bytes[j] << 8 | bytes[j + 1];
+      if (prog !== 0) pmtPid = (bytes[j + 2] & 31) << 8 | bytes[j + 3];
+    }
+    break;
+  }
+  if (pmtPid == null) return null;
+  let vpid = null;
+  for (let i = off; i + 188 <= bytes.length; i += 188) {
+    const p = packetAt(i);
+    if (!p || p.pid !== pmtPid || !p.pusi || p.start < 0) continue;
+    const sec = p.start + 1 + bytes[p.start];
+    if (sec + 12 > bytes.length || bytes[sec] !== 2) continue;
+    const slen = (bytes[sec + 1] & 15) << 8 | bytes[sec + 2];
+    const pil = (bytes[sec + 10] & 15) << 8 | bytes[sec + 11];
+    const end = Math.min(sec + 3 + slen - 4, bytes.length);
+    let pos = sec + 12 + pil;
+    while (pos + 5 <= end) {
+      const st = bytes[pos];
+      const epid = (bytes[pos + 1] & 31) << 8 | bytes[pos + 2];
+      const eil = (bytes[pos + 3] & 15) << 8 | bytes[pos + 4];
+      if ([27, 16, 2, 36, 1, 17].indexOf(st) >= 0) {
+        vpid = epid;
+        break;
+      }
+      pos += 5 + eil;
+    }
+    break;
+  }
+  if (vpid == null) return null;
+  const chunks = [];
+  let total = 0;
+  for (let i = off; i + 188 <= bytes.length; i += 188) {
+    const p = packetAt(i);
+    if (!p || p.pid !== vpid || p.start < 0) continue;
+    let s = p.start;
+    if (p.pusi && s + 9 <= i + 188 && bytes[s] === 0 && bytes[s + 1] === 0 && bytes[s + 2] === 1) {
+      s += 9 + bytes[s + 8];
+    }
+    const chunk = bytes.subarray(s, i + 188);
+    chunks.push(chunk);
+    total += chunk.length;
+  }
+  const es = new Uint8Array(total);
+  let at = 0;
+  for (const c of chunks) {
+    es.set(c, at);
+    at += c.length;
+  }
+  const starts = [];
+  for (let i = 0; i + 3 < es.length; i++) {
+    if (es[i] === 0 && es[i + 1] === 0 && (es[i + 2] === 1 || es[i + 2] === 0 && es[i + 3] === 1)) {
+      starts.push(i);
+      i += es[i + 2] === 0 ? 3 : 2;
+    }
+  }
+  for (let k = 0; k < starts.length; k++) {
+    const st = starts[k];
+    const hdr = st + (es[st + 2] === 0 ? 4 : 3);
+    if (hdr >= es.length) continue;
+    if ((es[hdr] & 31) !== 7) continue;
+    let end = k + 1 < starts.length ? starts[k + 1] : es.length;
+    while (end > hdr + 1 && es[end - 1] === 0) end--;
+    const dims = parseSpsDims(rbspBytes(es.subarray(hdr + 1, end)));
+    if (dims) return dims;
+  }
+  return null;
+}
+function avccDims(bytes) {
+  for (let i = 0; i + 8 < bytes.length; i++) {
+    if (bytes[i] === 97 && bytes[i + 1] === 118 && bytes[i + 2] === 99 && bytes[i + 3] === 67) {
+      const p = i + 4;
+      if (p + 8 > bytes.length) return null;
+      const spsLen = bytes[p + 6] << 8 | bytes[p + 7];
+      if (spsLen <= 0 || p + 8 + spsLen > bytes.length) return null;
+      return parseSpsDims(rbspBytes(bytes.subarray(p + 9, p + 8 + spsLen)));
+    }
+  }
+  return null;
+}
+function segmentDims(bytes) {
+  if (!bytes || bytes.length < 24) return null;
+  if (bytes[0] === 137 && bytes[1] === 80 && bytes[2] === 78 && bytes[3] === 71) {
+    const w = (bytes[16] << 24 | bytes[17] << 16 | bytes[18] << 8 | bytes[19]) >>> 0;
+    const h = (bytes[20] << 24 | bytes[21] << 16 | bytes[22] << 8 | bytes[23]) >>> 0;
+    return w > 0 && h > 0 ? { w, h } : null;
+  }
+  if (bytes[0] === 71) return tsDims(bytes);
+  return avccDims(bytes);
+}
+function detectQuality(url, headers) {
+  return __async(this, null, function* () {
+    try {
+      const hdrs = Object.assign({ "User-Agent": UA }, headers || {});
+      if (/\.mpd(?:[?#]|$)/i.test(url)) {
+        const text = yield withTimeout(fetchTextCap(url, hdrs, 262144), 12e3).catch(() => "");
+        const reps = text.match(/<Representation[^>]*>/g) || [];
+        let bw = 0, bh = 0;
+        for (const tag of reps) {
+          const wm = tag.match(/\bwidth="(\d+)"/);
+          const hm = tag.match(/\bheight="(\d+)"/);
+          if (!wm && !hm) continue;
+          const w = wm ? parseInt(wm[1], 10) : 0;
+          const h = hm ? parseInt(hm[1], 10) : 0;
+          if (h > bh || h === bh && w > bw) {
+            bh = h;
+            bw = w;
+          }
+        }
+        return qualityFromDims(bw, bh);
+      }
+      if (/\.m3u8(?:[?#]|$)/i.test(url)) {
+        const text = yield withTimeout(fetchTextCap(url, hdrs, 262144), 12e3).catch(() => "");
+        if (!text) return "Unknown";
+        let bw = 0, bh = 0;
+        const resRe = /RESOLUTION=(\d+)x(\d+)/g;
+        let m;
+        while ((m = resRe.exec(text)) !== null) {
+          const w = parseInt(m[1], 10);
+          const h = parseInt(m[2], 10);
+          if (h > bh || h === bh && w > bw) {
+            bh = h;
+            bw = w;
+          }
+        }
+        if (bh > 0) return qualityFromDims(bw, bh);
+        const mapM = text.match(/#EXT-X-MAP:URI="([^"]+)"/);
+        let segUri = mapM ? mapM[1] : "";
+        if (!segUri) {
+          const lines = text.split("\n");
+          for (const line of lines) {
+            const t = line.trim();
+            if (t && t.charAt(0) !== "#") {
+              segUri = t;
+              break;
+            }
+          }
+        }
+        if (!segUri) return "Unknown";
+        let segUrl = segUri;
+        try {
+          segUrl = new URL(segUri, url).href;
+        } catch (e) {
+        }
+        const r = yield withTimeout(
+          fetch(segUrl, { headers: Object.assign({}, hdrs, { Range: "bytes=0-1048575" }), redirect: "follow" }),
+          15e3
+        ).catch(() => null);
+        if (!r || !r.ok) return "Unknown";
+        let bytes;
+        if (typeof r.arrayBuffer === "function") {
+          bytes = new Uint8Array(yield withTimeout(r.arrayBuffer(), 15e3));
+        } else {
+          const t = yield r.text();
+          bytes = Uint8Array.from(String(t).slice(0, 1048576), (c) => c.charCodeAt(0) & 255);
+        }
+        if (bytes.length > 1048576) bytes = bytes.subarray(0, 1048576);
+        const dims = segmentDims(bytes);
+        return dims ? qualityFromDims(dims.w, dims.h) : "Unknown";
+      }
+    } catch (e) {
+    }
+    return "Unknown";
+  });
+}
 function streamsFromResult(res) {
   return __async(this, null, function* () {
     const sources = res && Array.isArray(res.sources) && res.sources || [];
@@ -8143,6 +8483,10 @@ function streamsFromResult(res) {
         url = resolved.url;
         headers = resolved.headers || headers;
         if (resolved.quality && resolved.quality !== "Unknown") quality = resolved.quality;
+      }
+      if (quality === "Unknown") {
+        const detected = yield detectQuality(url, headers);
+        if (detected && detected !== "Unknown") quality = detected;
       }
       const stream = {
         name: "OneTouchTV",
