@@ -29,6 +29,8 @@ Addon de providers de contenido en español para **Nuvio Media Hub**. Proporcion
 | **`pandrama`** | ✅ | ✅ | pandrama.at |
 | **`doramasmp4`** | ✅ | ✅ | doramasmp4.io |
 
+> **Cambios 2.7.6** — DoramasFlix/DoramasMP4: desempate de homónimas por año real. El buscador de la web devuelve el remake coreano primero para “Even If This Love Disappears…”, así que al pedir la japonesa de 2022 salía la coreana. Ahora, entre candidatas película con scores pegados, se lee el `release_date` de cada ficha (`parseDetailYearCountry`): mismo año +25, otro año −30. Verificado: 977871 (2022) va a `/peliculas/even-if-this-love-disappears-from-the-world-tonight`; 1466115 (2025) ya no cae en la japonesa.
+>
 > **Cambios 2.7.5** — DoramasFlix/DoramasMP4: solo subtitulado cuando existe. El campo `lang` del link es el idioma de **origen** (38=Latino doblado, 37=Castellano, 13109=Coreano, 13110=Japonés…): ahora se clasifica como **Subtitulado** solo si trae subtítulo en español (`es/HARDSUB`), se corrigen los defaults mal puestos (13110 ya no es “Latino”) y `preferSubtitled` descarta el doblado si hay subtitulado resoluble (si no, queda de respaldo). Verificado: 2022 y remake 2025 entregan solo variantes Subtitulado (VOE/Streamwish).
 >
 > **Cambios 2.7.4** — Fix películas en DoramasFlix/DoramasMP4: la búsqueda ahora incluye `/peliculas/<slug>` (antes solo `/doramas/`), y los links de película se piden a su GraphQL interno (`getMovieLinks` en `user-api.fluxcedene.net/graphql` con el `_id` del RSC), porque la ficha de película no trae `initialLinks` precargados como los episodios. Verificado: “Even If This Love Disappears…” 2022 (977871) y remake 2025 (1466115) → VOE/Streamwish; regresión Familiar Wife (80741) OK.

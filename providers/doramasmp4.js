@@ -1469,6 +1469,21 @@ function scoreCandidate(query, cand, mediaType) {
   if (slug.indexOf("from-the-world") < 0 && q.indexOf("world") >= 0) score -= 8;
   return score;
 }
+function parseDetailYearCountry(html, slug) {
+  if (!html || !slug) return { year: "", country: "" };
+  const t = String(html).replace(/\\"/g, '"');
+  let year = "";
+  let country = "";
+  const slugIdx = t.indexOf(`"slug":"${slug}"`);
+  if (slugIdx >= 0) {
+    const win = t.slice(Math.max(0, slugIdx - 200), slugIdx + 4200);
+    const yM = win.match(/"release_date"\s*:\s*"(\d{4})/) || win.match(/"firstAirDate"\s*:\s*"(\d{4})/);
+    if (yM) year = yM[1];
+    const cM = win.match(/"country_en"\s*:\s*\{\s*"value"\s*:\s*"([^"]+)"/i) || win.match(/"country"\s*:\s*"([^"]+)"/i);
+    if (cM) country = cM[1];
+  }
+  return { year, country };
+}
 function pickCandidates(info, mediaType) {
   return __async(this, null, function* () {
     const bySlug = {};
@@ -1483,6 +1498,23 @@ function pickCandidates(info, mediaType) {
       }
       const current = Object.keys(bySlug).map((k) => bySlug[k]);
       if (current.some((c) => c.score >= 105)) break;
+    }
+    if (mediaType === "movie" && info.year) {
+      const movies = Object.keys(bySlug).map((k) => bySlug[k]).filter((c) => c.item.section === "peliculas");
+      if (movies.length > 1) {
+        const top = Math.max.apply(null, movies.map((c) => c.score));
+        const close = movies.filter((c) => top - c.score <= 35);
+        for (const cand of close) {
+          const html = yield httpGet(`${BASE}/peliculas/${cand.item.slug}`, { Referer: `${BASE}/buscar` });
+          if (!html) continue;
+          const meta = parseDetailYearCountry(html, cand.item.slug);
+          if (meta.year) {
+            cand.item.year = meta.year;
+            cand.score += meta.year === info.year ? 25 : -30;
+          }
+          if (meta.country) cand.item.country = meta.country;
+        }
+      }
     }
     const candidates = Object.keys(bySlug).map((k) => bySlug[k]);
     candidates.sort((a, b) => b.score - a.score);

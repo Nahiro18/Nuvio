@@ -216,6 +216,27 @@ function scoreCandidate(query, cand, mediaType) {
   return score;
 }
 
+/** Año/país reales de una ficha de película en el RSC ya descargado.
+ *  El objeto principal trae "release_date" y country_pt/country_en;
+ *  se buscan anclados al slug para no mezclar con tarjetas similares. */
+function parseDetailYearCountry(html, slug) {
+  if (!html || !slug) return { year: "", country: "" };
+  const t = String(html).replace(/\\"/g, '"');
+  let year = "";
+  let country = "";
+  const slugIdx = t.indexOf(`"slug":"${slug}"`);
+  if (slugIdx >= 0) {
+    const win = t.slice(Math.max(0, slugIdx - 200), slugIdx + 4200);
+    const yM = win.match(/"release_date"\s*:\s*"(\d{4})/) || win.match(/"firstAirDate"\s*:\s*"(\d{4})/);
+    if (yM) year = yM[1];
+    const cM =
+      win.match(/"country_en"\s*:\s*\{\s*"value"\s*:\s*"([^"]+)"/i) ||
+      win.match(/"country"\s*:\s*"([^"]+)"/i);
+    if (cM) country = cM[1];
+  }
+  return { year, country };
+}
+
 async function pickCandidates(info, mediaType) {
   const bySlug = {};
   for (const title of info.titles) {
@@ -229,6 +250,29 @@ async function pickCandidates(info, mediaType) {
     }
     const current = Object.keys(bySlug).map((k) => bySlug[k]);
     if (current.some((c) => c.score >= 105)) break;
+  }
+
+  // Desempate de homonimas por año real de la ficha: la tarjeta no trae el
+  // año, pero /peliculas/<slug> si (release_date en el RSC). Solo se aplica
+  // entre candidatos de pelicula con scores pegados (<= 35 de diferencia):
+  // mismo año +25, otro año -30. Asi la japonesa de 2022 no cae en el
+  // remake coreano de 2025 (ni viceversa) aunque el slug corto puntue mas.
+  if (mediaType === "movie" && info.year) {
+    const movies = Object.keys(bySlug).map((k) => bySlug[k]).filter((c) => c.item.section === "peliculas");
+    if (movies.length > 1) {
+      const top = Math.max.apply(null, movies.map((c) => c.score));
+      const close = movies.filter((c) => top - c.score <= 35);
+      for (const cand of close) {
+        const html = await httpGet(`${BASE}/peliculas/${cand.item.slug}`, { Referer: `${BASE}/buscar` });
+        if (!html) continue;
+        const meta = parseDetailYearCountry(html, cand.item.slug);
+        if (meta.year) {
+          cand.item.year = meta.year;
+          cand.score += meta.year === info.year ? 25 : -30;
+        }
+        if (meta.country) cand.item.country = meta.country;
+      }
+    }
   }
   const candidates = Object.keys(bySlug).map((k) => bySlug[k]);
   candidates.sort((a, b) => b.score - a.score);
