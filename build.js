@@ -520,7 +520,7 @@ function main() {
   }
 
   console.log("→ Compilando providers nuevos...");
-  for (const id of ["tioanime", "gnulahd", "allcalidad", "cuevana3", "jkanime", "hentaijk", "hentaila", "doramasflix", "tiodonghua", "mundodonghua", "pandrama"]) {
+  for (const id of ["tioanime", "gnulahd", "allcalidad", "cuevana3", "jkanime", "hentaijk", "hentaila", "doramasflix", "tiodonghua", "mundodonghua", "pandrama", "doramasmp4"]) {
     buildNew(id);
   }
 

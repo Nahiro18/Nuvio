@@ -27,7 +27,10 @@ Addon de providers de contenido en español para **Nuvio Media Hub**. Proporcion
 | **`tiodonghua`** | ✅ | ✅ | tiodonghua.lat |
 | **`mundodonghua`** | ✅ | ✅ | mundodonghua.com |
 | **`pandrama`** | ✅ | ✅ | pandrama.at |
+| **`doramasmp4`** | ✅ | ✅ | doramasmp4.io |
 
+> **Cambios 2.7.3** — Nuevo provider **DoramasMP4** (activo por defecto): mismo backend que DoramasFlix (`/buscar` → `/doramas/<slug>` → `/capitulos/<slug>-<S>x<E>` con `initialLinks` JWT de embedshortener decodificados a la URL real). Verificado: Familiar Wife (80741) S1E1 → VOE 1080p + VidHide (y en otra pasada, Uqload 720p: los mirrors rotan).
+>
 > **Cambios 2.7.2** — Nuevo provider **Pandrama** (activo por defecto): WordPress con buscador `/?s=` → `/detalle/<slug>/` → `/capitulo/<slug>-capitulo-<n>/`; los reproductores vienen en botones `data-pd6-player` (VOE, Vidmoly, Vidara, OkRu, Abyssplayer) y se resuelven con el pack (Vidmoly/VOE verificados). Verificado: Fight for My Way (70813) S1E1 → Vidmoly 720p + VOE 720p. Familiar Wife no está en su catálogo.
 >
 > **Cambios 2.7.1** — Fix donghuas (Swallowed Star y Link Click): en TioDonghua la mayoría de mirrors no resuelve sin navegador (Byse/Filemoon captcha+socket, StreamP2P, Rumble caído, Google Drive carpeta), pero **Dailymotion** (`/player/metadata/video/<id>` → `qualities.auto`, nuevo resolver en el pack) y **OkRu** (mejor variante por altura real + fallback `ondemandHls`) sí entregan vídeo. En MundoDonghua, **VidHide** (`morencius.com`): se prefiere el tier `.m3u8` sobre el `master.txt`, con `Referer` de la página del embed y reintento al siguiente tier si el primero cae; y `validateStream` ya no descarta por 502/503/504 intermitentes de CDN.
