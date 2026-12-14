@@ -28,7 +28,10 @@ Addon de providers de contenido en español para **Nuvio Media Hub**. Proporcion
 | **`mundodonghua`** | ✅ | ✅ | mundodonghua.com |
 | **`pandrama`** | ✅ | ✅ | pandrama.at |
 | **`doramasmp4`** | ✅ | ✅ | doramasmp4.io |
+| **`dramachino`** | ✅ | ✅ | dramachino.com |
 
+> **Cambios 2.8.0** — Nuevo provider **DramaChino** (activo por defecto), con estructura propia (WordPress/Dooplay, distinta a DoramasFlix): buscador WP `/?s=` → `/drama/<slug>/` → `/episodios/<slug>-<S>x<E>/` con opción `doo_player_ajax` (data-post/nume/type) → página `pkaa.top/embed.php` con mirrors `go_to_player(URL)` etiquetados por idioma (“Audio Chino - Sub Español…”). Solo subtitulados cuando existen (el doblado queda de respaldo). Verificado: Hate Me Love Me (319022) S1E1 → VOE 720p Subtitulado. Nota: su catálogo es de dramas chinos recientes; Swallowed Star/Link Click no están ahí.
+>
 > **Cambios 2.7.7** — GnulaHD ya no entrega la homónima equivocada: si la ficha trae año distinto al de TMDB, se descarta (score capado a 30 < umbral 40) en vez de elegirla solo porque el título matchea. Verificado: para la japonesa 2022 GnulaHD devuelve 0 (no tiene esa ficha; solo la coreana 2025), y para la coreana sigue entregando su 1080p. Además `validateStream` ya no deja pasar streams “Unknown” muertos: tras un HEAD fallido reintenta con GET Range y, si tampoco responde, los descarta (los de calidad conocida y los 502/503/504 intermitentes se conservan).
 >
 > **Cambios 2.7.6** — DoramasFlix/DoramasMP4: desempate de homónimas por año real. El buscador de la web devuelve el remake coreano primero para “Even If This Love Disappears…”, así que al pedir la japonesa de 2022 salía la coreana. Ahora, entre candidatas película con scores pegados, se lee el `release_date` de cada ficha (`parseDetailYearCountry`): mismo año +25, otro año −30. Verificado: 977871 (2022) va a `/peliculas/even-if-this-love-disappears-from-the-world-tonight`; 1466115 (2025) ya no cae en la japonesa.
