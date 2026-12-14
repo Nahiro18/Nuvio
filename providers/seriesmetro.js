@@ -1435,7 +1435,18 @@ var __NXPACK = (() => {
           if (st === 502 || st === 503 || st === 504) {
             return res;
           }
-          return null;
+          var q0 = String(res.quality || "");
+          var unknownQ = !q0 || q0 === "Unknown" || q0.indexOf("[object") >= 0;
+          if (!unknownQ) return null;
+          var hdrs2 = Object.assign({}, hdrs, { Range: "bytes=0-0" });
+          return fetch(res.url, { method: "GET", headers: hdrs2, redirect: "follow" }).then(function(gr) {
+            var gst = gr && gr.status;
+            if (gst >= 200 && gst < 400) return res;
+            if (gst === 502 || gst === 503 || gst === 504) return res;
+            return null;
+          }).catch(function() {
+            return res;
+          });
         }).catch(function() {
           return res;
         });

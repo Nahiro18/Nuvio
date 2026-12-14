@@ -1243,6 +1243,11 @@ function looksLikeMedia(u) {
   }
   return false;
 }
+/** Un stream "Unknown" que no carga no debe quedarse como opcion visible:
+ *  si tras HEAD (y reintento GET Range) sigue sin responder 2xx/3xx y trae
+ *  quality "Unknown"/sin etiqueta, se descarta. Los de calidad conocida se
+ *  conservan siempre (p. ej. el 480p de DoramasFlix, que si reproduce). Los
+ *  502/503/504 de CDN se conservan igual que antes (intermitentes). */
 function validateStream(res, ref) {
   if (!res || !res.url) return Promise.resolve(null);
   if (!looksLikeMedia(res.url)) return Promise.resolve(res);
@@ -1271,7 +1276,20 @@ function validateStream(res, ref) {
         // intermitente no debe tirar el único mirror del episodio.
         return res;
       }
-      return null;
+      // 403/404/etc.: reintentar con GET Range antes de descartar — varios
+      // CDN cortan el HEAD pero sirven GET (y el reproductor usa GET).
+      var q0 = String(res.quality || "");
+      var unknownQ = !q0 || q0 === "Unknown" || q0.indexOf("[object") >= 0;
+      if (!unknownQ) return null;
+      var hdrs2 = Object.assign({}, hdrs, { Range: "bytes=0-0" });
+      return fetch(res.url, { method: "GET", headers: hdrs2, redirect: "follow" })
+        .then(function (gr) {
+          var gst = gr && gr.status;
+          if (gst >= 200 && gst < 400) return res;
+          if (gst === 502 || gst === 503 || gst === 504) return res;
+          return null;
+        })
+        .catch(function () { return res; });
     })
     .catch(function () {
       // Sin respuesta a HEAD no se puede asegurar: se entrega igual

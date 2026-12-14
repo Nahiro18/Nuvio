@@ -158,15 +158,21 @@ async function pickItem(info, mediaType) {
       let score = similarity(title, item.title);
       if (mediaType === "tv" && !isEpisode) score -= 25;
       if (mediaType === "movie" && isEpisode) score -= 25;
+      // Homonimas (p. ej. la japonesa 2022 vs el remake coreano 2025 con
+      // casi el mismo titulo): el año manda. Anio distinto = otra pelicula,
+      // no una coincidencia floja: se descarta salvo que no haya ninguna
+      // del año correcto en el catalogo.
+      const yearMismatch = info.year && item.year && item.year !== info.year;
       if (info.year && item.year) {
         score += item.year === info.year ? 12 : -8;
       }
-      if (!best || score > best.score) best = { score, item };
+      if (yearMismatch) score = Math.min(score, 30);
+      if (!best || score > best.score) best = { score, item, yearMismatch };
     }
     if (best && best.score >= 100) break;
   }
   if (!best || best.score < 40) {
-    log(`Sin coincidencia fiable (mejor score: ${best ? best.score : 0})`);
+    log(`Sin coincidencia fiable (mejor score: ${best ? best.score : 0}${best && best.yearMismatch ? ", año distinto (" + best.item.year + " vs " + info.year + ")" : ""})`);
     return null;
   }
   log(`Elegido: "${best.item.title}" (${best.item.year}) ${best.item.href}`);
