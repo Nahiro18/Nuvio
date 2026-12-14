@@ -207,6 +207,12 @@ function scoreCandidate(query, cand, mediaType) {
   for (const w of ["recap", "trailer", "making"]) {
     if (hay.indexOf(w) >= 0 && q.indexOf(w) < 0) score -= 14;
   }
+  // Homonimas (2022 vs remake 2025): el slug con "from-the-world" es la
+  // japonesa; sin ese segmento, la coreana. Si la query trae "world", no
+  // penalizar la variante larga; si no lo trae, penalizarla fuerte.
+  const slug = String(cand.slug || "");
+  if (slug.indexOf("from-the-world") >= 0 && q.indexOf("world") < 0) score -= 25;
+  if (slug.indexOf("from-the-world") < 0 && q.indexOf("world") >= 0) score -= 8;
   return score;
 }
 
@@ -285,6 +291,50 @@ function parseInternalId(html, slug) {
   return "";
 }
 
+/* El campo `lang` de cada link es el idioma de ORIGEN del audio, no el
+ * apartado de la web: 38=Latino (doblado), 37=Castellano (doblado ES),
+ * 192=Subtitulado generico, y 13109/13110/13111... = Coreano/Japones/
+ * Mandarin/etc. Esos ultimos solo son "subtitulados" si traen subtitulo
+ * en espanol (subtitles[].language_code == "es", tipo HARDSUB/SOFTSUB).
+ * Los defaults anteriores etiquetaban 13110 (Japones) como "Latino" y
+ * 13109 (Coreano) siempre como "Subtitulado": eso mezclaba apartados. */
+const LANG_BY_CODE = {
+  "38": "Latino",
+  "37": "Castellano",
+  "192": "Subtitulado"
+};
+const ORIGIN_BY_CODE = {
+  "13109": "Coreano",
+  "13110": "Japones",
+  "13111": "Mandarin",
+  "13112": "Tailandes",
+  "13113": "Filipino",
+  "13114": "Indones"
+};
+
+function classifyJobLang(entry, catalogs) {
+  const code = String(entry.lang || "");
+  const catName = catalogs && catalogs.langs[entry.lang];
+  const subs = entry.subtitles || [];
+  const hasEsSub = subs.some((s) => s && String(s.language_code || "").toLowerCase() === "es");
+  // 13109/13110 son idioma de ORIGEN + subtitulo ES quemado (HARDSUB): el
+  // apartado "Subtitulado" de la web, no doblaje. 38/37 son doblados.
+  if (hasEsSub) return "Subtitulado";
+  if (code === "38") return "Latino";
+  if (code === "37") return "Castellano";
+  if (/^Latino$/i.test(catName || "")) return "Latino";
+  if (/^Castellano$/i.test(catName || "")) return "Castellano";
+  if (code === "192") return "Subtitulado";
+  if (ORIGIN_BY_CODE[code]) return ORIGIN_BY_CODE[code] + " (sin sub ES)";
+  if (catName) return catName;
+  return entry.lang || "";
+}
+
+function preferSubtitled(jobs) {
+  const subs = (jobs || []).filter((j) => j.lang === "Subtitulado");
+  return subs.length ? subs : jobs || [];
+}
+
 function linksOnlineToJobs(links, catalogs) {
   const out = [];
   const seenDirect = {};
@@ -294,17 +344,14 @@ function linksOnlineToJobs(links, catalogs) {
     const target = direct || entry.link;
     if (!/^https?:/i.test(target) || seenDirect[target]) continue;
     seenDirect[target] = 1;
-    const subLangs = (entry.subtitles || []).map((s) => s && s.language_code).filter(Boolean);
     out.push({
       url: target,
       viaShortener: !direct,
       server: (catalogs && catalogs.servers[entry.server]) || NX.serverName(target),
-      lang:
-        (catalogs && catalogs.langs[entry.lang]) ||
-        (subLangs.indexOf("es") >= 0 ? "Subtitulado" : entry.lang || "")
+      lang: classifyJobLang(entry, catalogs)
     });
   }
-  return out;
+  return preferSubtitled(out);
 }
 
 async function fetchMovieJobs(html, slug, pageUrl) {
@@ -339,8 +386,11 @@ function parseCatalogs(html) {
       if (!langs[m[2]]) langs[m[2]] = name;
     }
   }
-  // Fallback por slug de idioma si el catálogo no vino en esta página
-  const defaults = { "38": "Latino", "37": "Castellano", "36": "Subtitulado", "13109": "Subtitulado", "13110": "Latino" };
+  // Fallback si el catalogo no vino en esta pagina. OJO: 13109/13110 NO son
+  // "Subtitulado"/"Latino": son el idioma de origen (Coreano/Japones); el
+  // subtitulado en espanol se decide por subtitles[].language_code === "es"
+  // en classifyJobLang, no por el codigo solo.
+  const defaults = { "38": "Latino", "37": "Castellano", "192": "Subtitulado", "13109": "Coreano", "13110": "Japones", "13111": "Mandarin", "13112": "Tailandes" };
   for (const k in defaults) if (!langs[k]) langs[k] = defaults[k];
   return { servers, langs };
 }
@@ -450,7 +500,7 @@ async function getStreams(tmdbId, mediaType, season, episode) {
       log("Sin reproductores en ninguna ficha candidata");
       return [];
     }
-    log(`Reproductores en ${pageUrl}: ${jobs.map((j) => j.server).join(", ")}`);
+    log(`Reproductores en ${pageUrl}: ${jobs.map((j) => `${j.server} [${j.lang || "?"}]`).join(", ")}`);
 
     const resolved = await mapLimit(jobs, MAX_CONCURRENCY, async (job) => {
       const result = await NX.resolve(job.url, 0, { referer: pageUrl });

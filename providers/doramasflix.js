@@ -1464,6 +1464,9 @@ function scoreCandidate(query, cand, mediaType) {
   for (const w of ["recap", "trailer", "making"]) {
     if (hay.indexOf(w) >= 0 && q.indexOf(w) < 0) score -= 14;
   }
+  const slug = String(cand.slug || "");
+  if (slug.indexOf("from-the-world") >= 0 && q.indexOf("world") < 0) score -= 25;
+  if (slug.indexOf("from-the-world") < 0 && q.indexOf("world") >= 0) score -= 8;
   return score;
 }
 function pickCandidates(info, mediaType) {
@@ -1530,6 +1533,33 @@ function parseInternalId(html, slug) {
   }
   return "";
 }
+var ORIGIN_BY_CODE = {
+  "13109": "Coreano",
+  "13110": "Japones",
+  "13111": "Mandarin",
+  "13112": "Tailandes",
+  "13113": "Filipino",
+  "13114": "Indones"
+};
+function classifyJobLang(entry, catalogs) {
+  const code = String(entry.lang || "");
+  const catName = catalogs && catalogs.langs[entry.lang];
+  const subs = entry.subtitles || [];
+  const hasEsSub = subs.some((s) => s && String(s.language_code || "").toLowerCase() === "es");
+  if (hasEsSub) return "Subtitulado";
+  if (code === "38") return "Latino";
+  if (code === "37") return "Castellano";
+  if (/^Latino$/i.test(catName || "")) return "Latino";
+  if (/^Castellano$/i.test(catName || "")) return "Castellano";
+  if (code === "192") return "Subtitulado";
+  if (ORIGIN_BY_CODE[code]) return ORIGIN_BY_CODE[code] + " (sin sub ES)";
+  if (catName) return catName;
+  return entry.lang || "";
+}
+function preferSubtitled(jobs) {
+  const subs = (jobs || []).filter((j) => j.lang === "Subtitulado");
+  return subs.length ? subs : jobs || [];
+}
 function linksOnlineToJobs(links, catalogs) {
   const out = [];
   const seenDirect = {};
@@ -1539,15 +1569,14 @@ function linksOnlineToJobs(links, catalogs) {
     const target = direct || entry.link;
     if (!/^https?:/i.test(target) || seenDirect[target]) continue;
     seenDirect[target] = 1;
-    const subLangs = (entry.subtitles || []).map((s) => s && s.language_code).filter(Boolean);
     out.push({
       url: target,
       viaShortener: !direct,
       server: catalogs && catalogs.servers[entry.server] || NX.serverName(target),
-      lang: catalogs && catalogs.langs[entry.lang] || (subLangs.indexOf("es") >= 0 ? "Subtitulado" : entry.lang || "")
+      lang: classifyJobLang(entry, catalogs)
     });
   }
-  return out;
+  return preferSubtitled(out);
 }
 function fetchMovieJobs(html, slug, pageUrl) {
   return __async(this, null, function* () {
@@ -1578,7 +1607,7 @@ function parseCatalogs(html) {
       if (!langs[m[2]]) langs[m[2]] = name;
     }
   }
-  const defaults = { "38": "Latino", "37": "Castellano", "36": "Subtitulado", "13109": "Subtitulado", "13110": "Latino" };
+  const defaults = { "38": "Latino", "37": "Castellano", "192": "Subtitulado", "13109": "Coreano", "13110": "Japones", "13111": "Mandarin", "13112": "Tailandes" };
   for (const k in defaults) if (!langs[k]) langs[k] = defaults[k];
   return { servers, langs };
 }
@@ -1683,7 +1712,7 @@ function getStreams(tmdbId, mediaType, season, episode) {
         log("Sin reproductores en ninguna ficha candidata");
         return [];
       }
-      log(`Reproductores en ${pageUrl}: ${jobs.map((j) => j.server).join(", ")}`);
+      log(`Reproductores en ${pageUrl}: ${jobs.map((j) => `${j.server} [${j.lang || "?"}]`).join(", ")}`);
       const resolved = yield mapLimit(jobs, MAX_CONCURRENCY, (job) => __async(null, null, function* () {
         const result = yield NX.resolve(job.url, 0, { referer: pageUrl });
         if (!result || !result.url || result.url === job.url) {

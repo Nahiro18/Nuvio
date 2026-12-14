@@ -29,6 +29,8 @@ Addon de providers de contenido en español para **Nuvio Media Hub**. Proporcion
 | **`pandrama`** | ✅ | ✅ | pandrama.at |
 | **`doramasmp4`** | ✅ | ✅ | doramasmp4.io |
 
+> **Cambios 2.7.5** — DoramasFlix/DoramasMP4: solo subtitulado cuando existe. El campo `lang` del link es el idioma de **origen** (38=Latino doblado, 37=Castellano, 13109=Coreano, 13110=Japonés…): ahora se clasifica como **Subtitulado** solo si trae subtítulo en español (`es/HARDSUB`), se corrigen los defaults mal puestos (13110 ya no es “Latino”) y `preferSubtitled` descarta el doblado si hay subtitulado resoluble (si no, queda de respaldo). Verificado: 2022 y remake 2025 entregan solo variantes Subtitulado (VOE/Streamwish).
+>
 > **Cambios 2.7.4** — Fix películas en DoramasFlix/DoramasMP4: la búsqueda ahora incluye `/peliculas/<slug>` (antes solo `/doramas/`), y los links de película se piden a su GraphQL interno (`getMovieLinks` en `user-api.fluxcedene.net/graphql` con el `_id` del RSC), porque la ficha de película no trae `initialLinks` precargados como los episodios. Verificado: “Even If This Love Disappears…” 2022 (977871) y remake 2025 (1466115) → VOE/Streamwish; regresión Familiar Wife (80741) OK.
 >
 > **Cambios 2.7.3** — Nuevo provider **DoramasMP4** (activo por defecto): mismo backend que DoramasFlix (`/buscar` → `/doramas/<slug>` → `/capitulos/<slug>-<S>x<E>` con `initialLinks` JWT de embedshortener decodificados a la URL real). Verificado: Familiar Wife (80741) S1E1 → VOE 1080p + VidHide (y en otra pasada, Uqload 720p: los mirrors rotan).
